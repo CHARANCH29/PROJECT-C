@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>PROJECT-C Schema Shield</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <h1>PROJECT-C Shield</h1>
+      <p>Enforce schemas &amp; self-heal replies on gemini.google.com</p>
+    </header>
+
+    <label class="field">
+      <span>Middleware URL</span>
+      <input id="apiUrl" type="url" placeholder="https://project-c-s0it.onrender.com" />
+    </label>
+
+    <label class="field">
+      <span>Client API Key (x-api-key)</span>
+      <input id="apiKey" type="password" placeholder="projc_..." />
+    </label>
+
+    <div class="row">
+      <label class="field grow">
+        <span>Active Schema</span>
+        <select id="schemaId">
+          <option value="">Default Gemini Response Schema</option>
+        </select>
+      </label>
+      <button id="loadSchemasBtn" type="button" class="btn">Load</button>
+    </div>
+
+    <label class="check">
+      <input id="autoSanitize" type="checkbox" />
+      <span>Auto-fix new Gemini replies</span>
+    </label>
+
+    <label class="check">
+      <input id="showComparison" type="checkbox" />
+      <span>Show Normal vs. Fixed comparison</span>
+    </label>
+
+    <div class="actions">
+      <button id="saveBtn" type="button" class="btn btn-primary">Save Settings</button>
+    </div>
+
+    <p id="status" class="status" role="status"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

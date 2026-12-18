@@ -3,7 +3,7 @@ import express from 'express';
 import { env } from './config/env';
 import { getPool, initDatabase, isDatabaseConnected } from './db/pool';
 import { executeFoundationEngine } from './layers/engine';
-import { buildDualPhasePrompt, resolveRuleset, RulesetError } from './layers/orchestrator';
+import { buildDualPhasePrompt, DEFAULT_JSON_RULESET, resolveRuleset, RulesetError } from './layers/orchestrator';
 import { sanitizeAndValidate, validateJsonSchemaDefinition } from './layers/sanitizer';
 import {
   AuthenticatedRequest,
@@ -21,6 +21,17 @@ const MAX_RETRIES = 1;
 export function createApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  app.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-admin-key, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/health', (_req, res) => {
     res.json({
@@ -126,6 +137,10 @@ export function createApp() {
     res.json({ logs: result?.rows || [] });
   });
 
+  app.get('/v1/default-schema', (_req, res) => {
+    res.json({ ruleset: DEFAULT_JSON_RULESET });
+  });
+
   app.get('/v1/schemas', requireClientAuth, async (req: AuthenticatedRequest, res) => {
     const pool = getPool();
     const result = await pool?.query(
@@ -137,6 +152,148 @@ export function createApp() {
       [req.client!.clientId]
     );
     res.json({ schemas: result?.rows || [] });
+  });
+
+  app.post('/v1/sanitize', async (req, res) => {
+    const startedAt = Date.now();
+    const rawText = typeof req.body?.rawText === 'string' ? req.body.rawText : '';
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt : '';
+    const schemaId = typeof req.body?.schemaId === 'string' ? req.body.schemaId : undefined;
+    const jsonRuleset = req.body?.jsonRuleset as Record<string, unknown> | undefined;
+    const threadId = typeof req.body?.threadId === 'string' && req.body.threadId ? req.body.threadId : crypto.randomUUID();
+    const includeComparison = Boolean(req.body?.includeComparison);
+
+    if (!rawText.trim()) {
+      res.status(400).json({ error: 'rawText is required' });
+      return;
+    }
+    if (schemaId && jsonRuleset) {
+      res.status(400).json({ error: 'Provide either schemaId or jsonRuleset, not both' });
+      return;
+    }
+
+    const providedKey = extractBearerOrHeaderKey(req, 'x-api-key');
+    let authenticatedClientId: string | undefined;
+    if (providedKey) {
+      if (!isDatabaseConnected()) {
+        res.status(503).json({ error: 'Database not connected. Cannot validate client API key.' });
+        return;
+      }
+      const client = await resolveClientFromRequest(req);
+      if (!client) {
+        res.status(401).json({ error: 'Invalid client API key' });
+        return;
+      }
+      authenticatedClientId = client.clientId;
+    } else if (env.requireClientAuth) {
+      res.status(401).json({ error: 'Client API key is required' });
+      return;
+    }
+
+    if (jsonRuleset) {
+      const inlineCheck = validateJsonSchemaDefinition(jsonRuleset);
+      if (!inlineCheck.valid) {
+        res.status(400).json({ error: 'Invalid inline jsonRuleset', detail: inlineCheck.error });
+        return;
+      }
+    }
+
+    let ruleset: Record<string, unknown>;
+    try {
+      ruleset = await resolveRuleset(schemaId, jsonRuleset, authenticatedClientId);
+    } catch (err) {
+      if (err instanceof RulesetError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+
+    let sanitized = sanitizeAndValidate(rawText, ruleset);
+    let totalTokens = 0;
+    let retryCount = 0;
+    let mode: 'live' | 'dry-run' = 'live';
+    let finalRawText = rawText;
+
+    try {
+      if (!sanitized.recoverySuccess) {
+        const repairPrompt = buildDualPhasePrompt(
+          prompt || `Convert and fix the following model output into the exact JSON Schema:\n\n${rawText}`,
+          ruleset,
+          sanitized.validationErrors
+        );
+        const repairRes = await executeFoundationEngine('gemini', repairPrompt, prompt || rawText);
+        mode = repairRes.mode;
+        totalTokens += repairRes.tokensUsed;
+        retryCount = 1;
+        finalRawText = repairRes.rawText;
+        sanitized = sanitizeAndValidate(finalRawText, ruleset);
+        if (sanitized.recoverySuccess) {
+          sanitized = { ...sanitized, driftDetected: true };
+        }
+      }
+
+      const latencyMs = Date.now() - startedAt;
+
+      if (isDatabaseConnected()) {
+        const pool = getPool();
+        await pool?.query(
+          `INSERT INTO audit_telemetry
+            (client_id, schema_id, thread_id, selected_engine, tokens_used, drift_detected, recovery_success, retry_count, latency_ms, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            authenticatedClientId || null,
+            schemaId || null,
+            threadId,
+            'gemini',
+            totalTokens,
+            sanitized.driftDetected,
+            sanitized.recoverySuccess,
+            retryCount,
+            latencyMs,
+            sanitized.recoverySuccess ? 'ok' : 'validation_failed',
+          ]
+        );
+      }
+
+      if (!sanitized.recoverySuccess) {
+        res.status(422).json({
+          error: 'Schema validation failed after self-healing repair',
+          validationErrors: sanitized.validationErrors,
+          threadId,
+        });
+        return;
+      }
+
+      const payload: OrchestrateResponse = {
+        engine: 'gemini',
+        threadId,
+        mode,
+        data: sanitized.cleanJson,
+        telemetry: {
+          tokensUsed: totalTokens,
+          driftDetected: sanitized.driftDetected,
+          recoverySuccess: sanitized.recoverySuccess,
+          retryCount,
+          latencyMs,
+        },
+      };
+
+      if (includeComparison) {
+        payload.comparison = {
+          normalModelOutput: rawText,
+          rawModelOutput: finalRawText,
+          sanitizedPayload: sanitized.cleanJson,
+        };
+      }
+
+      res.json(payload);
+    } catch (err) {
+      res.status(502).json({
+        error: 'Sanitize repair failed',
+        detail: (err as Error).message,
+      });
+    }
   });
 
   app.get('/', (_req, res) => {

@@ -14,9 +14,15 @@ Middleware sitting between a client interface and Google Gemini to enforce stric
 - `GET /health` — Service, database, and Gemini engine readiness.
 - `POST /v1/clients` *(Header: `x-admin-key` matching `ADMIN_API_KEY`)* — Registers a client and issues a hashed API key (`projc_...`).
 - `POST /v1/schemas` *(Header: `x-api-key`)* — Validates and versions a custom `jsonRuleset` for a `useCaseName`.
+- `GET /v1/default-schema` — Returns the default JSON ruleset used when no `schemaId` is selected.
 - `GET /v1/schemas` *(Header: `x-api-key`)* — Lists active schemas belonging to the authenticated client.
 - `GET /v1/telemetry` *(Header: `x-api-key`)* — Lists recent `audit_telemetry` execution logs for the authenticated client.
+- `POST /v1/sanitize` *(Optional `x-api-key`)* — Validates raw model output (e.g., from the `extension/` Chrome extension on `gemini.google.com`) and self-heals schema drift via Gemini.
 - `POST /v1/orchestrate` *(Optional `x-api-key`, required when `schemaId` is provided or `REQUIRE_CLIENT_AUTH=true`)* — Runs Dual-Phase orchestration and deterministic sanitization.
+
+## Chrome Extension (`extension/`)
+
+See [`extension/README.md`](extension/README.md) to load the Manifest V3 **PROJECT-C · Gemini Schema Shield** extension onto `https://gemini.google.com`.
 
 ## Database Schema
 

@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "PROJECT-C · Gemini Schema Shield",
+  "version": "0.1.0",
+  "description": "Enforce strict JSON schemas and self-heal outputs directly inside Gemini using your PROJECT-C Render middleware.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://gemini.google.com/*",
+    "https://project-c-s0it.onrender.com/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "action": {
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content/content.js"],
+      "css": ["content/content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

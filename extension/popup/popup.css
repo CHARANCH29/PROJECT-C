@@ -1,0 +1,81 @@
+body {
+  margin: 0;
+  width: 340px;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #131314;
+  color: #e3e3e3;
+}
+.wrap {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.head h1 {
+  margin: 0;
+  font-size: 15px;
+  color: #8ab4f8;
+}
+.head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #9aa0a6;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #9aa0a6;
+}
+.field input,
+.field select {
+  background: #1e1f20;
+  color: #e3e3e3;
+  border: 1px solid #333537;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.grow { flex: 1; }
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+.btn {
+  border: 1px solid #333537;
+  background: #282a2c;
+  color: #e3e3e3;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.btn-primary {
+  background: #8ab4f8;
+  color: #0b192e;
+  border-color: transparent;
+  font-weight: 600;
+}
+.status {
+  margin: 0;
+  min-height: 16px;
+  font-size: 12px;
+  color: #81c995;
+}
+.status.err { color: #f28b82; }

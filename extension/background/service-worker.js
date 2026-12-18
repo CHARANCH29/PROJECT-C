@@ -1,0 +1,111 @@
+const DEFAULT_CONFIG = {
+  apiUrl: 'https://project-c-s0it.onrender.com',
+  apiKey: '',
+  schemaId: '',
+  autoSanitize: true,
+  showComparison: false,
+};
+
+async function getConfig() {
+  const stored = await chrome.storage.local.get(Object.keys(DEFAULT_CONFIG));
+  return { ...DEFAULT_CONFIG, ...stored };
+}
+
+async function fetchJson(url, options = {}) {
+  const res = await fetch(url, options);
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = { error: text || `HTTP ${res.status}` };
+  }
+  if (!res.ok) {
+    throw new Error(json.detail || json.error || `HTTP ${res.status}`);
+  }
+  return json;
+}
+
+async function getActiveRuleset(config) {
+  if (config.schemaId && config.apiKey) {
+    const data = await fetchJson(`${config.apiUrl}/v1/schemas`, {
+      headers: { 'x-api-key': config.apiKey },
+    });
+    const match = (data.schemas || []).find((s) => s.schema_id === config.schemaId);
+    if (match?.json_ruleset) {
+      return match.json_ruleset;
+    }
+  }
+  const fallback = await fetchJson(`${config.apiUrl}/v1/default-schema`);
+  return fallback.ruleset;
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    try {
+      const config = await getConfig();
+
+      if (message.type === 'GET_CONFIG') {
+        sendResponse({ ok: true, config });
+        return;
+      }
+
+      if (message.type === 'SAVE_CONFIG') {
+        const next = {
+          apiUrl: (message.config?.apiUrl || DEFAULT_CONFIG.apiUrl).replace(/\/+$/, ''),
+          apiKey: (message.config?.apiKey || '').trim(),
+          schemaId: (message.config?.schemaId || '').trim(),
+          autoSanitize: Boolean(message.config?.autoSanitize),
+          showComparison: Boolean(message.config?.showComparison),
+        };
+        await chrome.storage.local.set(next);
+        sendResponse({ ok: true, config: next });
+        return;
+      }
+
+      if (message.type === 'FETCH_SCHEMAS') {
+        const apiUrl = (message.apiUrl || config.apiUrl).replace(/\/+$/, '');
+        const apiKey = (message.apiKey || config.apiKey).trim();
+        if (!apiKey) {
+          throw new Error('Enter your Client API Key first');
+        }
+        const data = await fetchJson(`${apiUrl}/v1/schemas`, {
+          headers: { 'x-api-key': apiKey },
+        });
+        sendResponse({ ok: true, schemas: data.schemas || [] });
+        return;
+      }
+
+      if (message.type === 'GET_RULESET') {
+        const ruleset = await getActiveRuleset(config);
+        sendResponse({ ok: true, ruleset });
+        return;
+      }
+
+      if (message.type === 'SANITIZE_RESPONSE') {
+        const headers = { 'Content-Type': 'application/json' };
+        if (config.apiKey) headers['x-api-key'] = config.apiKey;
+        const body = {
+          rawText: message.rawText,
+          prompt: message.prompt || '',
+          threadId: message.threadId || '',
+          includeComparison: Boolean(message.includeComparison ?? config.showComparison),
+        };
+        if (config.schemaId) body.schemaId = config.schemaId;
+
+        const result = await fetchJson(`${config.apiUrl}/v1/sanitize`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        });
+        sendResponse({ ok: true, result });
+        return;
+      }
+
+      sendResponse({ ok: false, error: `Unknown message type: ${message.type}` });
+    } catch (err) {
+      sendResponse({ ok: false, error: err.message });
+    }
+  })();
+  return true;
+});
