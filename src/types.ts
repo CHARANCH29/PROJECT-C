@@ -1,5 +1,10 @@
 export type EngineName = 'gemini';
 
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface OrchestrateRequest {
   prompt: string;
   engine?: EngineName;
@@ -7,6 +12,7 @@ export interface OrchestrateRequest {
   jsonRuleset?: Record<string, unknown>;
   threadId?: string;
   clientId?: string;
+  history?: ChatTurn[];
   includeComparison?: boolean;
 }
 
@@ -36,6 +42,7 @@ export interface OrchestrateResponse {
     latencyMs: number;
   };
   comparison?: {
+    normalModelOutput: string;
     rawModelOutput: string;
     sanitizedPayload: unknown;
   };

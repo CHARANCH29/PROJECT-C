@@ -13,7 +13,8 @@ import {
   requireClientAuth,
   resolveClientFromRequest,
 } from './middleware/auth';
-import { EngineName, OrchestrateRequest, OrchestrateResponse } from './types';
+import { ChatTurn, EngineName, OrchestrateRequest, OrchestrateResponse } from './types';
+import { renderChatPage } from './ui/chatPage';
 
 const MAX_RETRIES = 1;
 
@@ -139,90 +140,7 @@ export function createApp() {
   });
 
   app.get('/', (_req, res) => {
-    res.type('html').send(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PROJECT-C Middleware</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #111; }
-    .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
-    textarea, select, input, button { font: inherit; }
-    textarea { width: 100%; min-height: 80px; padding: .5rem; box-sizing: border-box; }
-    .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .75rem; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
-    pre { background: #f6f8fa; padding: .75rem; border-radius: 6px; overflow: auto; white-space: pre-wrap; }
-    .hidden { display: none; }
-  </style>
-</head>
-<body>
-  <h1>PROJECT-C Middleware</h1>
-  <p>Middleware API is running with Gemini. End-user mode returns clean results invisibly; enable comparison below only when inspecting raw vs. fixed output.</p>
-  <div class="card">
-    <div class="row">
-      <label>Engine:
-        <select id="engine">
-          <option value="gemini" selected>Gemini</option>
-        </select>
-      </label>
-      <label>
-        <input type="checkbox" id="compare" /> Show raw vs. fixed comparison
-      </label>
-    </div>
-    <div class="row">
-      <input id="apiKey" type="password" placeholder="Optional Client API Key (x-api-key)" style="flex:1; min-width:220px; padding:.4rem;" />
-      <input id="schemaId" type="text" placeholder="Optional Schema ID (UUID)" style="flex:1; min-width:220px; padding:.4rem;" />
-    </div>
-    <p><textarea id="prompt" placeholder="Enter a prompt to test middleware orchestration..."></textarea></p>
-    <button id="run">Run Orchestrator</button>
-  </div>
-  <div id="output" class="card hidden">
-    <h3>Result</h3>
-    <pre id="clean"></pre>
-    <div id="compareBox" class="grid hidden">
-      <div><strong>Original Model Raw Output</strong><pre id="raw"></pre></div>
-      <div><strong>Middleware Sanitized Output</strong><pre id="fixed"></pre></div>
-    </div>
-  </div>
-  <script>
-    document.getElementById('run').onclick = async () => {
-      const prompt = document.getElementById('prompt').value.trim();
-      if (!prompt) return;
-      const engine = document.getElementById('engine').value;
-      const includeComparison = document.getElementById('compare').checked;
-      const apiKey = document.getElementById('apiKey').value.trim();
-      const schemaId = document.getElementById('schemaId').value.trim();
-      const headers = { 'Content-Type': 'application/json' };
-      if (apiKey) headers['x-api-key'] = apiKey;
-      const payload = { prompt, engine, includeComparison };
-      if (schemaId) payload.schemaId = schemaId;
-
-      const res = await fetch('/v1/orchestrate', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload)
-      });
-      const json = await res.json();
-      document.getElementById('output').classList.remove('hidden');
-      const box = document.getElementById('compareBox');
-      if (!res.ok) {
-        document.getElementById('clean').textContent = JSON.stringify(json, null, 2);
-        box.classList.add('hidden');
-        return;
-      }
-      document.getElementById('clean').textContent = JSON.stringify(json.data, null, 2);
-      if (includeComparison && json.comparison) {
-        box.classList.remove('hidden');
-        document.getElementById('raw').textContent = json.comparison.rawModelOutput;
-        document.getElementById('fixed').textContent = JSON.stringify(json.comparison.sanitizedPayload, null, 2);
-      } else {
-        box.classList.add('hidden');
-      }
-    };
-  </script>
-</body>
-</html>`);
+    res.type('html').send(renderChatPage());
   });
 
   app.post('/v1/orchestrate', async (req, res) => {
@@ -279,19 +197,41 @@ export function createApp() {
 
     const engine: EngineName = 'gemini';
     const threadId = body.threadId || crypto.randomUUID();
+    let history: ChatTurn[] = Array.isArray(body.history) ? body.history : [];
+
+    if (history.length === 0 && authenticatedClientId && isDatabaseConnected()) {
+      const pool = getPool();
+      const threadRow = await pool?.query(
+        'SELECT last_clean_context FROM thread_registry WHERE thread_id = $1 AND client_id = $2 LIMIT 1',
+        [threadId, authenticatedClientId]
+      );
+      if (Array.isArray(threadRow?.rows[0]?.last_clean_context)) {
+        history = threadRow.rows[0].last_clean_context as ChatTurn[];
+      }
+    }
 
     let totalTokens = 0;
     let retryCount = 0;
     let mode: 'live' | 'dry-run' = 'dry-run';
     let lastRawText = '';
+    let normalModelOutput = '';
     let sanitized = sanitizeAndValidate('', ruleset);
 
     try {
+      const normalPromise = body.includeComparison
+        ? executeFoundationEngine(engine, body.prompt, body.prompt).catch((err) => ({
+            rawText: `Normal model call failed: ${(err as Error).message}`,
+            tokensUsed: 0,
+            mode: 'dry-run' as const,
+          }))
+        : null;
+
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
         const bundledPrompt = buildDualPhasePrompt(
           body.prompt,
           ruleset,
-          attempt > 0 ? sanitized.validationErrors : []
+          attempt > 0 ? sanitized.validationErrors : [],
+          history
         );
         const execResult = await executeFoundationEngine(engine, bundledPrompt, body.prompt);
         mode = execResult.mode;
@@ -304,6 +244,11 @@ export function createApp() {
           break;
         }
         retryCount = attempt;
+      }
+
+      if (normalPromise) {
+        const normalRes = await normalPromise;
+        normalModelOutput = normalRes.rawText;
       }
 
       const latencyMs = Date.now() - startedAt;
@@ -327,6 +272,32 @@ export function createApp() {
             sanitized.recoverySuccess ? 'ok' : 'validation_failed',
           ]
         );
+
+        if (authenticatedClientId && sanitized.recoverySuccess) {
+          const cleanAssistantText =
+            sanitized.cleanJson &&
+            typeof sanitized.cleanJson === 'object' &&
+            'answer' in sanitized.cleanJson &&
+            typeof (sanitized.cleanJson as { answer?: unknown }).answer === 'string'
+              ? (sanitized.cleanJson as { answer: string }).answer
+              : JSON.stringify(sanitized.cleanJson);
+
+          const updatedHistory: ChatTurn[] = [
+            ...history,
+            { role: 'user' as const, text: body.prompt },
+            { role: 'assistant' as const, text: cleanAssistantText },
+          ].slice(-12);
+
+          await pool?.query(
+            `INSERT INTO thread_registry (thread_id, client_id, locked_engine, last_clean_context, updated_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (thread_id) DO UPDATE
+               SET last_clean_context = EXCLUDED.last_clean_context,
+                   updated_at = NOW()
+             WHERE thread_registry.client_id = EXCLUDED.client_id`,
+            [threadId, authenticatedClientId, engine, JSON.stringify(updatedHistory)]
+          );
+        }
       }
 
       if (!sanitized.recoverySuccess) {
@@ -354,6 +325,7 @@ export function createApp() {
 
       if (body.includeComparison) {
         payload.comparison = {
+          normalModelOutput,
           rawModelOutput: lastRawText,
           sanitizedPayload: sanitized.cleanJson,
         };

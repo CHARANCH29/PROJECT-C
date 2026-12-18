@@ -1,4 +1,5 @@
 import { getPool, isDatabaseConnected } from '../db/pool';
+import { ChatTurn } from '../types';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -72,10 +73,15 @@ export async function resolveRuleset(
 export function buildDualPhasePrompt(
   userPrompt: string,
   ruleset: Record<string, unknown>,
-  repairErrors: string[] = []
+  repairErrors: string[] = [],
+  history: ChatTurn[] = []
 ): string {
   const repairNote = repairErrors.length > 0
     ? `\nPREVIOUS OUTPUT FAILED VALIDATION. Fix these errors strictly:\n- ${repairErrors.join('\n- ')}\n`
+    : '';
+
+  const historyBlock = history.length > 0
+    ? `\nClean Conversation History:\n${history.slice(-10).map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`).join('\n')}\n`
     : '';
 
   return [
@@ -83,6 +89,7 @@ export function buildDualPhasePrompt(
     'Phase 2 (Intrinsic Audit): Convert your final conclusion strictly into valid JSON matching the JSON Schema below.',
     'Output ONLY the final JSON object with no surrounding prose or markdown fences.',
     repairNote,
+    historyBlock,
     'JSON Schema:',
     JSON.stringify(ruleset, null, 2),
     '',
