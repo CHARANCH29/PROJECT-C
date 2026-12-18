@@ -174,7 +174,7 @@
     if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], [role="banner"], rich-textarea, user-query')) {
       return false;
     }
-    if (el.querySelector && el.querySelector('nav, aside, [role="navigation"], rich-textarea, user-query')) {
+    if (el.querySelector && el.querySelector('nav, aside, [role="navigation"], rich-textarea, user-query, input, textarea, [contenteditable="true"], [aria-label*="New chat"]')) {
       return false;
     }
     return true;
@@ -184,20 +184,42 @@
     if (!el) return '';
     const clone = el.cloneNode(true);
     clone.querySelectorAll?.('button, [role="button"], mat-icon, svg, message-actions, .response-footer, tts-control, model-thoughts').forEach((n) => n.remove());
-    return (el.matches?.('message-content, .markdown, .model-response-text, .markdown-main-panel, [id^="model-response-message-content"]')
-      ? (el.innerText || el.textContent || '')
-      : (clone.textContent || '')
-    ).trim();
+    return (clone.textContent || el.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
   }
 
   function getLatestUserPromptEl() {
-    const queries = queryAllDeep(document, 'user-query, [data-message-author-role="user"]').filter((el) => {
+    const queries = queryAllDeep(document, 'user-query, [class*="user-query"], [class*="query-text"], [data-message-author-role="user"]').filter((el) => {
       if (!el) return false;
       if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], rich-textarea')) return false;
       if (el.querySelector && el.querySelector('nav, aside, rich-textarea, model-response')) return false;
       return ((el.innerText || el.textContent || '').trim().length > 0);
     });
     return queries.length ? queries[queries.length - 1] : null;
+  }
+
+  function getGeometryFallbackText() {
+    const main = queryAllDeep(document, 'main, [role="main"], chat-window, infinite-scroller')[0] || document.body;
+    const inputEl = findPromptInput();
+    const inputTop = inputEl ? inputEl.getBoundingClientRect().top : window.innerHeight - 80;
+    const lastPromptEl = getLatestUserPromptEl();
+    const blocks = queryAllDeep(main, 'p, li, pre, h1, h2, h3, blockquote').filter((el) => {
+      if (!isValidMessageNode(el)) return false;
+      if (lastPromptEl && !(lastPromptEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 120 || rect.height === 0) return false;
+      if (rect.top < 64 || rect.bottom > inputTop) return false;
+      const txt = (el.innerText || el.textContent || '').trim();
+      return txt.length > 0;
+    });
+
+    if (!blocks.length) return '';
+    // Group blocks belonging to the last response container if they share a common turn wrapper.
+    const lastBlock = blocks[blocks.length - 1];
+    const turnContainer = lastBlock.closest?.('model-response, message-content, [class*="response"], [class*="turn"], article, section') || main;
+    const turnBlocks = blocks.filter((b) => turnContainer.contains(b));
+    return turnBlocks.map((b) => (b.innerText || b.textContent || '').trim()).join('\n\n').trim();
   }
 
   function getLatestModelText(allowSelection = false) {
@@ -207,8 +229,8 @@
     }
 
     const selectorGroups = [
-      'model-response message-content .markdown, model-response .model-response-text, message-content .markdown-main-panel, message-content .markdown, .model-response-text',
-      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content',
+      'model-response message-content .markdown, model-response .model-response-text, message-content .markdown-main-panel, message-content .markdown, .model-response-text, [class*="model-response-text"]',
+      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content, .markdown',
       'model-response, structured-content-container, response-container',
     ];
 
@@ -222,15 +244,7 @@
       }
     }
 
-    // Position-safe fallback: find non-empty reply blocks in main that follow the latest user prompt.
-    const lastPromptEl = getLatestUserPromptEl();
-    if (lastPromptEl) {
-      const candidates = queryAllDeep(document, 'main p, main li, main pre, [role="main"] p, [role="main"] pre')
-        .filter((el) => isValidMessageNode(el) && (lastPromptEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
-      const text = candidates.map((el) => (el.innerText || el.textContent || '').trim()).filter(Boolean).join('\n\n').trim();
-      if (text) return text;
-    }
-    return '';
+    return getGeometryFallbackText();
   }
 
   function getLatestUserPrompt() {
