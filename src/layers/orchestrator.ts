@@ -81,7 +81,7 @@ export function buildDualPhasePrompt(
     : '';
 
   const historyBlock = history.length > 0
-    ? `\nClean Conversation History:\n${history.slice(-10).map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`).join('\n')}\n`
+    ? `\nFull Conversation History (oldest to newest):\n${history.slice(-24).map((t) => `${t.role === 'user' ? 'User' : 'Gemini'}: ${t.text}`).join('\n\n')}\n`
     : '';
 
   return [

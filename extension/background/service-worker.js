@@ -2,7 +2,7 @@ const DEFAULT_CONFIG = {
   apiUrl: 'https://project-c-s0it.onrender.com',
   apiKey: '',
   schemaId: '',
-  autoSanitize: true,
+  autoSanitize: false,
   showComparison: false,
 };
 
@@ -82,6 +82,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
+      if (message.type === 'SYNC_THREAD') {
+        const headers = { 'Content-Type': 'application/json' };
+        if (config.apiKey) headers['x-api-key'] = config.apiKey;
+        const result = await fetchJson(`${config.apiUrl}/v1/threads/sync`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            threadId: message.threadId,
+            turns: Array.isArray(message.turns) ? message.turns : [],
+          }),
+        });
+        sendResponse({ ok: true, result });
+        return;
+      }
+
       if (message.type === 'SANITIZE_RESPONSE') {
         const headers = { 'Content-Type': 'application/json' };
         if (config.apiKey) headers['x-api-key'] = config.apiKey;
@@ -89,6 +104,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           rawText: message.rawText,
           prompt: message.prompt || '',
           threadId: message.threadId || '',
+          history: Array.isArray(message.history) ? message.history : [],
           includeComparison: Boolean(message.includeComparison ?? config.showComparison),
         };
         if (config.schemaId) body.schemaId = config.schemaId;

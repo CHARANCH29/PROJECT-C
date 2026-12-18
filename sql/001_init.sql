@@ -26,11 +26,13 @@ CREATE TABLE IF NOT EXISTS schema_registry (
 
 CREATE TABLE IF NOT EXISTS thread_registry (
   thread_id TEXT PRIMARY KEY,
-  client_id UUID NOT NULL REFERENCES client_registry(client_id) ON DELETE CASCADE,
+  client_id UUID REFERENCES client_registry(client_id) ON DELETE CASCADE,
   locked_engine TEXT NOT NULL DEFAULT 'gemini' CHECK (locked_engine IN ('gemini')),
   last_clean_context JSONB,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE thread_registry ALTER COLUMN client_id DROP NOT NULL;
 
 CREATE TABLE IF NOT EXISTS audit_telemetry (
   log_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

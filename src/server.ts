@@ -154,6 +154,54 @@ export function createApp() {
     res.json({ schemas: result?.rows || [] });
   });
 
+  app.post('/v1/threads/sync', async (req, res) => {
+    const threadId = typeof req.body?.threadId === 'string' ? req.body.threadId.trim() : '';
+    const rawTurns = Array.isArray(req.body?.turns) ? req.body.turns : [];
+
+    if (!threadId) {
+      res.status(400).json({ error: 'threadId is required' });
+      return;
+    }
+
+    const turns: ChatTurn[] = rawTurns
+      .filter((t: unknown): t is ChatTurn =>
+        Boolean(t && typeof t === 'object' && ('role' in t) && ('text' in t) &&
+          ((t as ChatTurn).role === 'user' || (t as ChatTurn).role === 'assistant') &&
+          typeof (t as ChatTurn).text === 'string' && (t as ChatTurn).text.trim().length > 0)
+      )
+      .slice(-40);
+
+    const providedKey = extractBearerOrHeaderKey(req, 'x-api-key');
+    let authenticatedClientId: string | null = null;
+    if (providedKey) {
+      if (!isDatabaseConnected()) {
+        res.status(503).json({ error: 'Database not connected. Cannot validate client API key.' });
+        return;
+      }
+      const client = await resolveClientFromRequest(req);
+      if (!client) {
+        res.status(401).json({ error: 'Invalid client API key' });
+        return;
+      }
+      authenticatedClientId = client.clientId;
+    }
+
+    if (isDatabaseConnected()) {
+      const pool = getPool();
+      await pool?.query(
+        `INSERT INTO thread_registry (thread_id, client_id, locked_engine, last_clean_context, updated_at)
+         VALUES ($1, $2, 'gemini', $3, NOW())
+         ON CONFLICT (thread_id) DO UPDATE
+           SET last_clean_context = EXCLUDED.last_clean_context,
+               updated_at = NOW()
+         WHERE thread_registry.client_id IS NOT DISTINCT FROM EXCLUDED.client_id`,
+        [threadId, authenticatedClientId, JSON.stringify(turns)]
+      );
+    }
+
+    res.json({ ok: true, threadId, turnCount: turns.length, persisted: isDatabaseConnected() });
+  });
+
   app.post('/v1/sanitize', async (req, res) => {
     const startedAt = Date.now();
     const rawText = typeof req.body?.rawText === 'string' ? req.body.rawText : '';
@@ -162,6 +210,7 @@ export function createApp() {
     const jsonRuleset = req.body?.jsonRuleset as Record<string, unknown> | undefined;
     const threadId = typeof req.body?.threadId === 'string' && req.body.threadId ? req.body.threadId : crypto.randomUUID();
     const includeComparison = Boolean(req.body?.includeComparison);
+    let history: ChatTurn[] = Array.isArray(req.body?.history) ? req.body.history : [];
 
     if (!rawText.trim()) {
       res.status(400).json({ error: 'rawText is required' });
@@ -209,6 +258,19 @@ export function createApp() {
       throw err;
     }
 
+    if (history.length === 0 && isDatabaseConnected()) {
+      const pool = getPool();
+      const threadRow = await pool?.query(
+        `SELECT last_clean_context FROM thread_registry
+         WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2
+         LIMIT 1`,
+        [threadId, authenticatedClientId || null]
+      );
+      if (Array.isArray(threadRow?.rows[0]?.last_clean_context)) {
+        history = threadRow.rows[0].last_clean_context as ChatTurn[];
+      }
+    }
+
     let sanitized = sanitizeAndValidate(rawText, ruleset);
     let totalTokens = 0;
     let retryCount = 0;
@@ -218,16 +280,17 @@ export function createApp() {
     try {
       if (!sanitized.recoverySuccess) {
         const auditInstruction = [
-          'Audit the draft Gemini response below against the user prompt.',
-          'Fix any factual, logical, or structural errors, fill in missing helpful details without cutting depth, and produce a cleaner, stronger final version.',
-          prompt ? `Original User Prompt:\n${prompt}` : '',
+          'Audit the latest draft Gemini response below using the full conversation history and the user prompt.',
+          'Fix any factual, logical, or incomplete parts and write a thorough, clear, well-structured Markdown answer in "answer" that matches or exceeds Gemini quality (with concise bullets in "key_points").',
+          prompt ? `Latest User Prompt:\n${prompt}` : '',
           `Original Gemini Response:\n${rawText}`,
         ].filter(Boolean).join('\n\n');
 
         const repairPrompt = buildDualPhasePrompt(
           auditInstruction,
           ruleset,
-          sanitized.validationErrors
+          sanitized.validationErrors,
+          history
         );
         const repairRes = await executeFoundationEngine('gemini', repairPrompt, prompt || rawText);
         mode = repairRes.mode;
@@ -261,6 +324,33 @@ export function createApp() {
             sanitized.recoverySuccess ? 'ok' : 'validation_failed',
           ]
         );
+
+        if (sanitized.recoverySuccess) {
+          const cleanAssistantText =
+            sanitized.cleanJson &&
+            typeof sanitized.cleanJson === 'object' &&
+            'answer' in sanitized.cleanJson &&
+            typeof (sanitized.cleanJson as { answer?: unknown }).answer === 'string'
+              ? (sanitized.cleanJson as { answer: string }).answer
+              : JSON.stringify(sanitized.cleanJson);
+
+          const baseHistory = history.slice(0, -1);
+          const updatedHistory: ChatTurn[] = [
+            ...baseHistory,
+            ...(prompt ? [{ role: 'user' as const, text: prompt }] : []),
+            { role: 'assistant' as const, text: cleanAssistantText },
+          ].slice(-40);
+
+          await pool?.query(
+            `INSERT INTO thread_registry (thread_id, client_id, locked_engine, last_clean_context, updated_at)
+             VALUES ($1, $2, 'gemini', $3, NOW())
+             ON CONFLICT (thread_id) DO UPDATE
+               SET last_clean_context = EXCLUDED.last_clean_context,
+                   updated_at = NOW()
+             WHERE thread_registry.client_id IS NOT DISTINCT FROM EXCLUDED.client_id`,
+            [threadId, authenticatedClientId || null, JSON.stringify(updatedHistory)]
+          );
+        }
       }
 
       if (!sanitized.recoverySuccess) {
