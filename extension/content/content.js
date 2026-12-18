@@ -122,26 +122,70 @@
     });
   }
 
-  function findPromptInput() {
-    return (
-      document.querySelector('rich-textarea [contenteditable="true"]') ||
-      document.querySelector('div[contenteditable="true"][role="textbox"]') ||
-      document.querySelector('textarea')
-    );
+  function queryAllDeep(root, selector) {
+    const results = [];
+    const visit = (node) => {
+      if (!node || node === host) return;
+      if (node.querySelectorAll) {
+        results.push(...node.querySelectorAll(selector));
+      }
+      const children = node.querySelectorAll ? node.querySelectorAll('*') : [];
+      for (const el of children) {
+        if (el !== host && el.shadowRoot) {
+          visit(el.shadowRoot);
+        }
+      }
+    };
+    visit(root);
+    return results;
   }
 
-  function getLatestModelText() {
-    const candidates = document.querySelectorAll(
-      'model-response .model-response-text, model-response message-content, .response-container-content .markdown, model-response'
-    );
-    if (!candidates.length) return '';
-    return (candidates[candidates.length - 1].innerText || '').trim();
+  function findPromptInput() {
+    const selectors = [
+      'rich-textarea [contenteditable="true"]',
+      '.ql-editor[contenteditable="true"]',
+      'div[contenteditable="true"][role="textbox"]',
+      'textarea',
+    ];
+    for (const sel of selectors) {
+      const matches = queryAllDeep(document, sel);
+      if (matches.length) return matches[matches.length - 1];
+    }
+    return null;
+  }
+
+  function getLatestModelText(allowSelection = false) {
+    if (allowSelection) {
+      const selected = (window.getSelection()?.toString() || '').trim();
+      if (selected) return selected;
+    }
+
+    const selectorGroups = [
+      'model-response .model-response-text, model-response message-content .markdown, .markdown-main-panel, .response-container-content .markdown',
+      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content, model-response',
+      '.markdown',
+    ];
+
+    for (const sel of selectorGroups) {
+      const matches = queryAllDeep(document, sel).filter((el) => {
+        if (el.closest && (el.closest('#projc-shield-host') || el.closest('user-query'))) {
+          return false;
+        }
+        return ((el.innerText || el.textContent || '').trim().length > 0);
+      });
+      if (matches.length) {
+        const last = matches[matches.length - 1];
+        return (last.innerText || last.textContent || '').trim();
+      }
+    }
+    return '';
   }
 
   function getLatestUserPrompt() {
-    const queries = document.querySelectorAll('user-query .query-text, user-query');
+    const queries = queryAllDeep(document, 'user-query .query-text, user-query, [data-message-author-role="user"]');
     if (!queries.length) return '';
-    return (queries[queries.length - 1].innerText || '').trim();
+    const last = queries[queries.length - 1];
+    return (last.innerText || last.textContent || '').trim();
   }
 
   function renderResult(result) {
@@ -177,9 +221,9 @@
   }
 
   async function sanitizeLatest(force = false) {
-    const rawText = getLatestModelText();
+    const rawText = getLatestModelText(force);
     if (!rawText) {
-      if (force) setStatus('No Gemini response found on page yet', true);
+      if (force) setStatus('No Gemini response found (send a prompt or highlight a reply)', true);
       return;
     }
     if (!force && rawText === lastProcessedText) return;
