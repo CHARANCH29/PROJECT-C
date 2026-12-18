@@ -706,7 +706,10 @@
   let hadTurnsInCurrentChat = false;
   let restoredTurnsCache = [];
   let knownSidebarIds = new Set();
+  let knownSidebarOrder = [];
   const keptDeletedIds = new Set();
+  let lastDeleteIntentAt = 0;
+  let routeTransitionQueue = Promise.resolve();
   let pendingDeleteTimer = null;
   let pendingDeleteTarget = null;
   let activeObserver = null;
@@ -789,15 +792,26 @@
     return extractChatId(location.pathname) || fallbackThreadId;
   }
 
-  function getSidebarChatIds() {
+  function getVisibleSidebarChatList() {
     const links = queryAllDeep(document, 'a[href*="/app/"]');
-    const ids = new Set();
+    const ordered = [];
+    const seen = new Set();
     for (const a of links) {
+      if (a.closest && a.closest('#projc-shield-host, main, [role="main"]')) continue;
+      const rect = a.getBoundingClientRect?.();
+      if (!rect || rect.width <= 0 || rect.height <= 0) continue;
       const href = a.getAttribute?.('href') || '';
       const id = extractChatId(href);
-      if (id) ids.add(id);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(id);
+      }
     }
-    return ids;
+    return ordered;
+  }
+
+  function getSidebarChatIds() {
+    return new Set(getVisibleSidebarChatList());
   }
 
   function extractCleanTitleText(rootEl) {
@@ -897,20 +911,71 @@
   }
 
   function checkDeletedChats() {
-    const sidebarIds = getSidebarChatIds();
-    if (sidebarIds.size === 0) return;
+    const sidebarList = getVisibleSidebarChatList();
+    if (sidebarList.length === 0) return;
 
+    const sidebarIds = new Set(sidebarList);
     const activeId = extractChatId(location.pathname);
-    for (const seenId of [...knownSidebarIds]) {
-      if (!sidebarIds.has(seenId) && seenId !== activeId) {
-        knownSidebarIds.delete(seenId);
-        startDeleteAlarm(seenId);
+    const hasRecentDeleteIntent = Date.now() - lastDeleteIntentAt < 20000;
+
+    if (knownSidebarIds.size > 0) {
+      const missingIds = [...knownSidebarIds].filter((id) => !sidebarIds.has(id) && id !== activeId);
+      if (missingIds.length > 0 && hasRecentDeleteIntent && missingIds.length <= 2) {
+        const tailIndex = knownSidebarOrder.length - 1;
+        const addedCount = sidebarList.filter((id) => !knownSidebarIds.has(id)).length;
+        for (const missingId of missingIds) {
+          const wasTailEvicted =
+            addedCount > 0 &&
+            sidebarList.length >= knownSidebarOrder.length &&
+            knownSidebarOrder.indexOf(missingId) === tailIndex;
+          if (!wasTailEvicted) {
+            knownSidebarIds.delete(missingId);
+            startDeleteAlarm(missingId);
+          }
+        }
       }
     }
-    for (const id of sidebarIds) {
-      knownSidebarIds.add(id);
+
+    knownSidebarIds = sidebarIds;
+    knownSidebarOrder = sidebarList;
+  }
+
+  function recordDeleteIntent(event) {
+    const path = event.composedPath ? event.composedPath() : [event.target];
+    for (const node of path) {
+      if (!node || node === document || node === window) break;
+      if (node === host || node.id === 'projc-shield-host') return;
+      if (!(node instanceof Element)) continue;
+
+      const btn = node.matches('button, [role="menuitem"], [role="button"], a')
+        ? node
+        : node.closest?.('button, [role="menuitem"], [role="button"]');
+      if (!btn) continue;
+
+      if (btn.closest('main, [role="main"]') && !btn.closest('[role="dialog"], mat-dialog-container, .cdk-overlay-container')) {
+        return;
+      }
+
+      const iconText = btn.querySelector?.('mat-icon')?.textContent || '';
+      const combined = [
+        btn.textContent || '',
+        btn.getAttribute('aria-label') || '',
+        btn.getAttribute('title') || '',
+        btn.getAttribute('data-test-id') || '',
+        iconText,
+      ].join(' ').trim();
+
+      const inDialog = Boolean(btn.closest('[role="dialog"], mat-dialog-container'));
+      const isCancel = /\b(cancel|close|dismiss|keep)\b/i.test(combined);
+      const isDelete = /\b(delete|remove|trash|erase|discard)\b/i.test(combined);
+
+      if (isDelete || (inDialog && !isCancel && combined.length > 0)) {
+        lastDeleteIntentAt = Date.now();
+        setTimeout(() => checkDeletedChats(), 650);
+        setTimeout(() => checkDeletedChats(), 1600);
+        return;
+      }
     }
-    if (activeId) knownSidebarIds.add(activeId);
   }
 
   async function ensureChatLabel(threadId) {
@@ -972,28 +1037,30 @@
     setStatus(`${currentChatLabel} started from 0%. Send a prompt to sync.`);
   }
 
-  async function handleRouteTransition() {
-    if (location.pathname === lastPathname) return false;
-    const prevId = lastChatId;
-    const nextId = extractChatId(location.pathname);
-    lastPathname = location.pathname;
-    lastChatId = nextId;
+  function handleRouteTransition() {
+    routeTransitionQueue = routeTransitionQueue.then(async () => {
+      if (location.pathname === lastPathname) return false;
+      const prevId = lastChatId;
+      const nextId = extractChatId(location.pathname);
+      lastPathname = location.pathname;
+      lastChatId = nextId;
 
-    if (!prevId && nextId) {
-      const res = await safeSendMessage({
-        type: 'PROMOTE_CHAT_LABEL',
-        oldThreadId: fallbackThreadId,
-        newThreadId: nextId,
-      });
-      if (res?.ok && res.label) currentChatLabel = res.label;
-      lastSyncedSignature = '';
-      knownSidebarIds.add(nextId);
-      return false;
-    }
+      if (!prevId && nextId) {
+        const res = await safeSendMessage({
+          type: 'PROMOTE_CHAT_LABEL',
+          oldThreadId: fallbackThreadId,
+          newThreadId: nextId,
+        });
+        if (res?.ok && res.label) currentChatLabel = res.label;
+        lastSyncedSignature = '';
+        return false;
+      }
 
-    await resetForNewChat(Boolean(nextId));
-    checkDeletedChats();
-    return true;
+      await resetForNewChat(Boolean(nextId));
+      checkDeletedChats();
+      return true;
+    }).catch(() => false);
+    return routeTransitionQueue;
   }
 
   function setStatus(text, tone = 'neutral') {
@@ -1031,10 +1098,14 @@
   }
 
   function getChatRoot() {
-    return (
-      queryAllDeep(document, 'infinite-scroller.chat-history, .chat-history, main, [role="main"], chat-window')[0] ||
-      document.body
-    );
+    const selectors = ['infinite-scroller.chat-history', '.chat-history', 'chat-window', 'main', '[role="main"]'];
+    for (const sel of selectors) {
+      const matches = queryAllDeep(document, sel);
+      const visible = matches.find((el) => el.offsetParent !== null || (el.getBoundingClientRect?.().height || 0) > 0);
+      if (visible) return visible;
+      if (matches[0]) return matches[0];
+    }
+    return document.body;
   }
 
   function isValidMessageNode(el) {
@@ -1576,12 +1647,13 @@
     await ensureChatLabel(getThreadId());
     const activeId = extractChatId(location.pathname);
     if (activeId) {
-      knownSidebarIds.add(activeId);
       await restoreThreadFromBackend(activeId);
     }
-    for (const id of getSidebarChatIds()) {
-      knownSidebarIds.add(id);
-    }
+    knownSidebarOrder = getVisibleSidebarChatList();
+    knownSidebarIds = new Set(knownSidebarOrder);
+
+    document.addEventListener('pointerdown', recordDeleteIntent, true);
+    document.addEventListener('click', recordDeleteIntent, true);
 
     activeObserver = new MutationObserver(() => {
       syncThemeWithChromeAndGemini();
