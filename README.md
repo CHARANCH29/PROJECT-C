@@ -5,9 +5,18 @@ Middleware sitting between a client interface and Google Gemini to enforce stric
 ## Architecture
 
 1. **Layer 1 (Client Interface / Return):** Consumes sanitized responses cleanly (plus an optional raw-vs-fixed comparison toggle).
-2. **Layer 2 (Unified API Orchestrator + Schema Registry):** Resolves `json_ruleset` from PostgreSQL and injects Dual-Phase (`Phase 1: Latent Reasoning`, `Phase 2: Intrinsic Audit`) instructions.
+2. **Layer 2 (Unified API Orchestrator + Schema Registry):** Resolves `json_ruleset` from PostgreSQL with tenant isolation and injects Dual-Phase (`Phase 1: Latent Reasoning`, `Phase 2: Intrinsic Audit`) instructions.
 3. **Layer 3 & 4 (Target Foundation Engine):** Executes Gemini (runs in `dry-run` mode automatically until `GEMINI_API_KEY` is provided).
 4. **Layer 5 (Deterministic Parser):** Extracts pure JSON, validates against `json_ruleset` via `Ajv`, retries once on validation failure, and logs `audit_telemetry`.
+
+## API Endpoints
+
+- `GET /health` — Service, database, and Gemini engine readiness.
+- `POST /v1/clients` *(Header: `x-admin-key` matching `ADMIN_API_KEY`)* — Registers a client and issues a hashed API key (`projc_...`).
+- `POST /v1/schemas` *(Header: `x-api-key`)* — Validates and versions a custom `jsonRuleset` for a `useCaseName`.
+- `GET /v1/schemas` *(Header: `x-api-key`)* — Lists active schemas belonging to the authenticated client.
+- `GET /v1/telemetry` *(Header: `x-api-key`)* — Lists recent `audit_telemetry` execution logs for the authenticated client.
+- `POST /v1/orchestrate` *(Optional `x-api-key`, required when `schemaId` is provided or `REQUIRE_CLIENT_AUTH=true`)* — Runs Dual-Phase orchestration and deterministic sanitization.
 
 ## Database Schema
 
@@ -19,4 +28,4 @@ Defined in [`sql/001_init.sql`](sql/001_init.sql) and applied automatically on s
 
 ## Continuous Deployment (Render)
 
-- **Render:** Included [`render.yaml`](render.yaml) configures the Node web service with `autoDeploy: true` on `main`. Add `GEMINI_API_KEY` and `DATABASE_URL` in Render Environment settings.
+- **Render:** Included [`render.yaml`](render.yaml) configures the Node web service with `autoDeploy: true` on `main`. Set `GEMINI_API_KEY`, `DATABASE_URL`, and `ADMIN_API_KEY` in Render Environment settings.

@@ -1,5 +1,13 @@
 import { getPool, isDatabaseConnected } from '../db/pool';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class RulesetError extends Error {
+  constructor(public readonly statusCode: number, message: string) {
+    super(message);
+  }
+}
+
 export const DEFAULT_JSON_RULESET: Record<string, unknown> = {
   type: 'object',
   required: ['answer', 'confidence', 'key_points'],
@@ -16,27 +24,42 @@ export const DEFAULT_JSON_RULESET: Record<string, unknown> = {
 
 /**
  * Layer 2 (Unified API Orchestrator + Schema Registry):
- * Resolves the active JSON ruleset and builds the dual-phase prompt instructions.
+ * Resolves the active JSON ruleset with strict tenant isolation when schemaId is supplied.
  */
 export async function resolveRuleset(
   schemaId?: string,
-  inlineRuleset?: Record<string, unknown>
+  inlineRuleset?: Record<string, unknown>,
+  clientId?: string
 ): Promise<Record<string, unknown>> {
   if (inlineRuleset && Object.keys(inlineRuleset).length > 0) {
     return inlineRuleset;
   }
 
-  if (schemaId && isDatabaseConnected()) {
-    const pool = getPool();
-    if (pool) {
-      const result = await pool.query(
-        'SELECT json_ruleset FROM schema_registry WHERE schema_id = $1 AND is_active = TRUE LIMIT 1',
-        [schemaId]
-      );
-      if (result.rows[0]?.json_ruleset) {
-        return result.rows[0].json_ruleset as Record<string, unknown>;
-      }
+  if (schemaId) {
+    if (!UUID_RE.test(schemaId)) {
+      throw new RulesetError(400, 'schemaId must be a valid UUID');
     }
+    if (!isDatabaseConnected()) {
+      throw new RulesetError(503, 'Database not connected. Cannot resolve schemaId.');
+    }
+    if (!clientId) {
+      throw new RulesetError(401, 'Client API key is required when specifying schemaId');
+    }
+
+    const pool = getPool();
+    const result = await pool?.query(
+      `SELECT json_ruleset
+       FROM schema_registry
+       WHERE schema_id = $1 AND client_id = $2 AND is_active = TRUE
+       LIMIT 1`,
+      [schemaId, clientId]
+    );
+
+    if (!result?.rows[0]?.json_ruleset) {
+      throw new RulesetError(404, 'Active schema not found for this client');
+    }
+
+    return result.rows[0].json_ruleset as Record<string, unknown>;
   }
 
   return DEFAULT_JSON_RULESET;

@@ -4,6 +4,21 @@ import { SanitizedResult } from '../types';
 const ajv = new Ajv({ allErrors: true });
 
 /**
+ * Validates that a user-supplied ruleset compiles as a valid JSON Schema.
+ */
+export function validateJsonSchemaDefinition(ruleset: unknown): { valid: boolean; error?: string } {
+  if (!ruleset || typeof ruleset !== 'object' || Array.isArray(ruleset)) {
+    return { valid: false, error: 'jsonRuleset must be a JSON object' };
+  }
+  try {
+    ajv.compile(ruleset as Record<string, unknown>);
+    return { valid: true };
+  } catch (err) {
+    return { valid: false, error: (err as Error).message };
+  }
+}
+
+/**
  * Extracts the outermost JSON object or array from raw model text,
  * stripping markdown code fences and surrounding conversational fluff.
  */
