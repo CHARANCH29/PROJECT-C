@@ -816,6 +816,8 @@
 
   let lastSyncedSignature = '';
   let syncTimer = null;
+  let syncRetryTimer = null;
+  let syncRetryAttempts = 0;
   let isProcessing = false;
   let fallbackThreadId = crypto.randomUUID();
   let lastPathname = location.pathname;
@@ -1788,12 +1790,24 @@
     });
 
     if (res?.ok) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+      syncRetryAttempts = 0;
       await maybePromoteChatTitleFromSidebar(threadId, turns);
       lastSyncedSignature = signature;
       restoredTurnsCache = turns;
       setSyncProgress(100, `${currentChatLabel} · Stored complete chat (${turns.length} turns)`, false);
     } else {
+      const errMsg = String(res?.error || 'Could not reach backend');
       setSyncProgress(0, `${currentChatLabel} · Sync paused — retrying`, false);
+      setStatus(`Sync paused (${errMsg}).`, 'err');
+      if (!res?.invalidated && !/invalid client api key/i.test(errMsg) && syncRetryAttempts < 6) {
+        syncRetryAttempts += 1;
+        clearTimeout(syncRetryTimer);
+        syncRetryTimer = setTimeout(() => {
+          syncMemorySilently();
+        }, 5000);
+      }
     }
     return turns;
   }
