@@ -1,8 +1,11 @@
 import { env } from '../config/env';
 import { EngineExecutionResult, EngineName } from '../types';
 
-async function callGemini(prompt: string): Promise<EngineExecutionResult> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.geminiModel}:generateContent?key=${env.geminiApiKey}`;
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+
+async function requestGeminiModel(model: string, prompt: string): Promise<EngineExecutionResult> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.geminiApiKey}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -12,7 +15,10 @@ async function callGemini(prompt: string): Promise<EngineExecutionResult> {
   });
 
   if (!res.ok) {
-    throw new Error(`Gemini API error (${res.status}): ${await res.text()}`);
+    const errBody = await res.text();
+    const err = new Error(`Gemini API error (${res.status}): ${errBody}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
 
   const data = await res.json() as {
@@ -23,6 +29,39 @@ async function callGemini(prompt: string): Promise<EngineExecutionResult> {
   const rawText = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   const tokensUsed = data.usageMetadata?.totalTokenCount || 0;
   return { rawText, tokensUsed, mode: 'live' };
+}
+
+async function callGemini(prompt: string): Promise<EngineExecutionResult> {
+  const candidates = Array.from(new Set([env.geminiModel, ...FALLBACK_MODELS].filter(Boolean)));
+  let lastError: Error | null = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    const maxAttempts = i === 0 ? 2 : 1;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await requestGeminiModel(model, prompt);
+      } catch (err) {
+        const typedErr = err as Error & { status?: number };
+        lastError = typedErr;
+        const status = typedErr.status;
+        const canRetrySame = typeof status === 'number' && RETRYABLE_STATUSES.has(status) && attempt < maxAttempts;
+        const canFallback = typeof status === 'number' && (RETRYABLE_STATUSES.has(status) || status === 404);
+
+        if (canRetrySame) {
+          await new Promise((r) => setTimeout(r, 650));
+          continue;
+        }
+        if (canFallback) {
+          break;
+        }
+        throw typedErr;
+      }
+    }
+  }
+
+  throw lastError || new Error('Gemini API temporarily unavailable after retries');
 }
 
 /**
