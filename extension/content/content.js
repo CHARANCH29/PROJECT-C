@@ -8,58 +8,88 @@
   const style = document.createElement('style');
   style.textContent = `
     :host {
-      font-family: 'Google Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      color: #e3e3e3;
+      font-family: 'Google Sans', 'Inter', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #e8eaed;
+    }
+    * { box-sizing: border-box; }
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(138, 180, 248, 0.35); }
+      50% { box-shadow: 0 0 0 6px rgba(138, 180, 248, 0); }
     }
     .drawer {
-      width: clamp(340px, 27vw, 520px);
+      width: clamp(360px, 27vw, 540px);
       height: 100dvh;
-      background: #131314;
-      border-left: 1px solid #333537;
-      box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+      background: linear-gradient(180deg, #16171a 0%, #101114 100%);
+      border-left: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: -16px 0 48px rgba(0, 0, 0, 0.55);
       display: flex;
       flex-direction: column;
-      transition: width 180ms ease;
+      transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     .drawer.wide {
-      width: min(50vw, 760px);
+      width: min(50vw, 820px);
     }
     .drawer.hidden { display: none; }
+    .aurora-bar {
+      height: 3px;
+      background: linear-gradient(90deg, #4285f4, #9b72cb, #d96570, #4285f4);
+      background-size: 200% 100%;
+      animation: shimmer 6s linear infinite;
+      flex-shrink: 0;
+    }
     .fab {
       position: fixed;
       right: 20px;
       bottom: 20px;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      background: #1e1f20;
-      color: #e3e3e3;
-      border: 1px solid #3c4043;
+      gap: 9px;
+      background: rgba(24, 25, 29, 0.94);
+      backdrop-filter: blur(12px);
+      color: #e8eaed;
+      border: 1px solid rgba(138, 180, 248, 0.35);
       border-radius: 999px;
-      padding: 10px 16px;
+      padding: 11px 18px;
       font-size: 13px;
-      font-weight: 500;
+      font-weight: 600;
       cursor: pointer;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      transition: transform 150ms ease, border-color 150ms ease;
     }
-    .fab:hover { background: #282a2c; border-color: #8ab4f8; }
+    .fab:hover { transform: translateY(-2px); border-color: #8ab4f8; }
     .fab.hidden { display: none; }
-    .sparkle { color: #8ab4f8; font-size: 15px; }
+    .sparkle {
+      background: linear-gradient(135deg, #8ab4f8, #c58af9, #f28b82);
+      -webkit-background-clip: text;
+      color: transparent;
+      font-size: 16px;
+      line-height: 1;
+    }
     .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 14px 16px;
-      background: #131314;
-      border-bottom: 1px solid #282a2c;
+      gap: 10px;
+      padding: 14px 18px;
+      background: rgba(22, 23, 26, 0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       font-size: 15px;
-      font-weight: 500;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
     .header-btns {
       display: flex;
@@ -67,127 +97,173 @@
       gap: 6px;
     }
     .btn {
-      background: #1e1f20;
-      color: #e3e3e3;
-      border: 1px solid #3c4043;
+      background: rgba(255, 255, 255, 0.06);
+      color: #e8eaed;
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 999px;
       padding: 6px 12px;
       font: inherit;
       font-size: 12px;
+      font-weight: 500;
       cursor: pointer;
+      transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
     }
-    .btn:hover { background: #282a2c; }
+    .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.22); }
+    .btn:active { transform: scale(0.98); }
     .btn-primary {
-      background: linear-gradient(135deg, #8ab4f8, #a8c7fa);
-      color: #062e6f;
-      border-color: transparent;
-      font-weight: 600;
-      padding: 8px 16px;
-      font-size: 13px;
+      width: 100%;
+      background: linear-gradient(135deg, #8ab4f8 0%, #a8c7fa 50%, #c58af9 100%);
+      color: #0b192e;
+      border: none;
+      font-weight: 700;
+      padding: 10px 18px;
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 18px rgba(138, 180, 248, 0.28);
     }
-    .btn-primary:hover { filter: brightness(1.06); }
-    .btn-primary:disabled { opacity: 0.6; cursor: wait; }
-    .toolbar {
+    .btn-primary:hover { filter: brightness(1.07); }
+    .btn-primary:disabled { opacity: 0.65; cursor: wait; }
+    .control-deck {
+      padding: 14px 18px;
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .sync-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 12px;
+      padding: 9px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sync-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding: 12px 16px;
-      background: #18191b;
-      border-bottom: 1px solid #282a2c;
+      font-size: 12px;
+      color: #c4c7c5;
     }
-    .toolbar-left { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .memory-pill {
-      font-size: 11px;
+    .sync-pct {
+      font-weight: 700;
       color: #81c995;
-      background: rgba(129, 201, 149, 0.1);
-      border: 1px solid rgba(129, 201, 149, 0.25);
+      font-variant-numeric: tabular-nums;
+    }
+    .sync-pct.syncing { color: #8ab4f8; }
+    .progress-track {
+      height: 6px;
       border-radius: 999px;
-      padding: 3px 10px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #4285f4, #81c995);
+      transition: width 240ms ease;
     }
     .scroll-area {
       flex: 1;
       overflow-y: auto;
-      padding: 18px 18px 24px;
+      padding: 16px 18px 28px;
       display: flex;
       flex-direction: column;
       gap: 14px;
     }
+    .scroll-area::-webkit-scrollbar { width: 6px; }
+    .scroll-area::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
     .status-line {
       font-size: 12px;
       color: #9aa0a6;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      min-height: 16px;
     }
     .status-line.ok { color: #81c995; }
     .status-line.err { color: #f28b82; }
-    .toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: #c4c7c5;
-      cursor: pointer;
-    }
-    .toggle input { accent-color: #8ab4f8; cursor: pointer; }
     .empty {
       margin: auto 0;
       text-align: center;
-      padding: 28px 16px;
-      color: #9aa0a6;
+      padding: 32px 18px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px dashed rgba(255, 255, 255, 0.12);
     }
     .empty h2 {
       margin: 0 0 8px;
-      font-size: 19px;
-      font-weight: 500;
+      font-size: 20px;
+      font-weight: 600;
       background: linear-gradient(90deg, #8ab4f8, #c58af9);
       -webkit-background-clip: text;
       color: transparent;
     }
-    .empty p { margin: 0; font-size: 13px; line-height: 1.55; }
-    .prompt-chip {
-      align-self: flex-end;
-      max-width: 90%;
-      background: #282a2c;
-      color: #e3e3e3;
-      padding: 10px 14px;
-      border-radius: 18px 18px 4px 18px;
-      font-size: 13.5px;
-      line-height: 1.45;
+    .empty p { margin: 0; font-size: 13px; line-height: 1.6; color: #9aa0a6; }
+    .loading-card {
+      border-radius: 14px;
+      padding: 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(138, 180, 248, 0.2);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .skel {
+      height: 12px;
+      border-radius: 6px;
+      background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(138,180,248,0.16) 50%, rgba(255,255,255,0.05) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s infinite;
+    }
+    .skel.short { width: 65%; }
+    .section-card {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      padding: 13px 15px;
+      animation: fadeSlideUp 220ms ease;
+    }
+    .section-card.verified {
+      background: linear-gradient(180deg, rgba(138, 180, 248, 0.07) 0%, rgba(255, 255, 255, 0.03) 100%);
+      border-color: rgba(138, 180, 248, 0.28);
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .section-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #9aa0a6;
+    }
+    .section-card.verified .section-label { color: #8ab4f8; }
+    .prompt-text {
+      font-size: 14px;
+      line-height: 1.5;
+      color: #f1f3f4;
       white-space: pre-wrap;
     }
-    .response-shell {
-      display: flex;
-      gap: 12px;
-      align-items: flex-start;
-    }
-    .avatar {
-      flex-shrink: 0;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      background: radial-gradient(circle at 30% 30%, #8ab4f8, #c58af9);
-      color: #0d1117;
-      font-weight: 700;
-      font-size: 14px;
-      margin-top: 2px;
-    }
     .response-content {
-      flex: 1;
-      min-width: 0;
       font-size: 14.5px;
       line-height: 1.68;
-      color: #e3e3e3;
+      color: #e8eaed;
     }
     .response-content h1, .response-content h2, .response-content h3 {
       margin: 12px 0 6px;
       font-weight: 600;
-      color: #f1f3f4;
+      color: #fff;
     }
     .response-content h1 { font-size: 17px; }
     .response-content h2 { font-size: 15.5px; }
@@ -196,16 +272,16 @@
     .response-content ul, .response-content ol { margin: 6px 0 10px; padding-left: 20px; }
     .response-content li { margin-bottom: 5px; }
     .response-content code {
-      background: #1e1f20;
-      border: 1px solid #333537;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 5px;
-      padding: 1px 5px;
+      padding: 1px 6px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 12.5px;
     }
     .code-block {
-      background: #1e1f20;
-      border: 1px solid #333537;
+      background: #0d0e11;
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 10px;
       margin: 8px 0 12px;
       overflow: hidden;
@@ -215,7 +291,7 @@
       justify-content: space-between;
       align-items: center;
       padding: 6px 10px;
-      background: #282a2c;
+      background: rgba(255, 255, 255, 0.05);
       font-size: 11px;
       color: #9aa0a6;
     }
@@ -229,61 +305,75 @@
     }
     .takeaways {
       margin-top: 10px;
-      padding: 10px 14px;
-      background: #1e1f20;
-      border: 1px solid #2e3134;
-      border-radius: 12px;
+      padding: 10px 13px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
     }
     .takeaways h4 {
       margin: 0 0 6px;
-      font-size: 12px;
+      font-size: 11px;
       color: #8ab4f8;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.04em;
     }
-    .kv-list {
-      background: #1e1f20;
-      border: 1px solid #333537;
-      border-radius: 12px;
-      padding: 12px 14px;
-      display: grid;
-      gap: 8px;
-    }
+    .kv-list { display: grid; gap: 6px; }
     .kv-row strong { color: #8ab4f8; text-transform: capitalize; margin-right: 6px; }
-    .result-actions {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-top: 4px;
-      padding-top: 10px;
-      border-top: 1px solid #282a2c;
-    }
-    .compare-box {
-      background: #1e1f20;
-      border: 1px solid #333537;
-      border-radius: 12px;
-      padding: 12px;
-    }
-    .compare-box h4 {
-      margin: 0 0 6px;
-      font-size: 11px;
-      color: #9aa0a6;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-    .compare-box pre {
+    .original-pre {
       margin: 0;
       white-space: pre-wrap;
       word-break: break-word;
       font-family: inherit;
-      font-size: 13px;
-      line-height: 1.55;
-      color: #c4c7c5;
+      font-size: 13.5px;
+      line-height: 1.58;
+      color: #bdc1c6;
       max-height: 220px;
       overflow-y: auto;
     }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .compare-pane {
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 10px;
+    }
+    .compare-pane.fixed { border-color: rgba(129, 201, 149, 0.3); }
+    .compare-pane h5 {
+      margin: 0 0 6px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #9aa0a6;
+    }
+    .compare-pane.fixed h5 { color: #81c995; }
+    .compare-pane .pane-body {
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #d2d5d9;
+      white-space: pre-wrap;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .pill {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #c4c7c5;
+    }
+    .pill.ok { color: #81c995; border-color: rgba(129, 201, 149, 0.3); }
     .hidden { display: none; }
   `;
 
@@ -294,47 +384,90 @@
       <span>Gemini Shield</span>
     </button>
     <aside class="drawer" id="drawer">
+      <div class="aurora-bar"></div>
       <div class="topbar">
         <div class="brand">
           <span class="sparkle" aria-hidden="true">✦</span>
-          <span>Gemini · Verified</span>
+          <span>PROJECT-C · Gemini Shield</span>
         </div>
         <div class="header-btns">
-          <button type="button" class="btn" id="widthBtn" title="Toggle panel width">1/2 Width</button>
+          <button type="button" class="btn" id="widthBtn">1/2 Width</button>
           <button type="button" class="btn" id="hideBtn">Hide</button>
         </div>
       </div>
-      <div class="toolbar">
-        <div class="toolbar-left">
-          <button type="button" class="btn btn-primary" id="fixBtn">Verify &amp; Fix Reply</button>
-          <button type="button" class="btn" id="injectBtn">Inject Schema</button>
+
+      <div class="control-deck">
+        <div class="sync-card">
+          <div class="sync-top">
+            <span id="syncLabel">Waiting for Gemini conversation...</span>
+            <span id="syncPct" class="sync-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
         </div>
-        <span class="memory-pill" id="memoryPill">Memory: 0 turns</span>
+        <button type="button" class="btn btn-primary" id="fixBtn">
+          <span aria-hidden="true">✦</span>
+          <span>Verify &amp; Fix Last Prompt</span>
+        </button>
+        <div class="status-line" id="statusEl">All prompts &amp; replies are stored automatically in order.</div>
       </div>
+
       <div class="scroll-area" id="scrollArea">
-        <div class="status-line">
-          <span id="statusEl">Chat normally in Gemini. Click Verify &amp; Fix on any inaccurate reply.</span>
-          <label class="toggle">
-            <input type="checkbox" id="compareChk" />
-            <span>Compare</span>
-          </label>
-        </div>
         <div class="empty" id="emptyState">
-          <h2>Ready when you need a second check</h2>
-          <p>Every prompt and Gemini reply in this chat is silently synced to memory. Whenever a Gemini answer looks off, click <strong>Verify &amp; Fix Reply</strong> to get the accurate, corrected version.</p>
+          <h2>Automatic Memory Active</h2>
+          <p>Chat normally in Gemini. Every prompt and reply (even long scrolled chats) is saved in the background. When Gemini's latest answer seems off, click <strong>Verify &amp; Fix Last Prompt</strong>.</p>
         </div>
-        <div class="prompt-chip hidden" id="promptChip"></div>
-        <div class="response-shell hidden" id="responseShell">
-          <div class="avatar" aria-hidden="true">✦</div>
-          <div class="response-content" id="fixedOut"></div>
+
+        <div class="loading-card hidden" id="loadingCard">
+          <div class="skel"></div>
+          <div class="skel"></div>
+          <div class="skel short"></div>
         </div>
-        <div class="result-actions hidden" id="resultActions">
-          <button type="button" class="btn" id="copyBtn">Copy Answer</button>
-          <span class="status-line" id="telemetryText"></span>
-        </div>
-        <div class="compare-box hidden" id="rawCard">
-          <h4>Original Gemini Reply (Before Fix)</h4>
-          <pre id="rawOut"></pre>
+
+        <div class="hidden" id="resultsContainer" style="display:flex; flex-direction:column; gap:14px;">
+          <!-- 1. Prompt Typed by User -->
+          <section class="section-card">
+            <div class="section-head">
+              <span class="section-label">1 · Your Prompt</span>
+            </div>
+            <div class="prompt-text" id="promptOut"></div>
+          </section>
+
+          <!-- 2. Extension Verified & Fixed Result -->
+          <section class="section-card verified">
+            <div class="section-head">
+              <span class="section-label">2 · Verified &amp; Fixed Result</span>
+              <button type="button" class="btn" id="copyBtn">Copy</button>
+            </div>
+            <div class="response-content" id="fixedOut"></div>
+            <div class="pills" id="telemetryPills"></div>
+          </section>
+
+          <!-- 3. Original Gemini Output -->
+          <section class="section-card">
+            <div class="section-head">
+              <span class="section-label">3 · Original Gemini Output</span>
+            </div>
+            <pre class="original-pre" id="originalOut"></pre>
+          </section>
+
+          <!-- 4. Side-by-Side Comparison -->
+          <section class="section-card">
+            <div class="section-head">
+              <span class="section-label">4 · Comparison (Original vs. Fixed)</span>
+            </div>
+            <div class="compare-grid">
+              <div class="compare-pane">
+                <h5>Original Gemini</h5>
+                <div class="pane-body" id="compareOriginal"></div>
+              </div>
+              <div class="compare-pane fixed">
+                <h5>Extension Fixed</h5>
+                <div class="pane-body" id="compareFixed"></div>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </aside>
@@ -348,25 +481,23 @@
   const widthBtn = shadow.getElementById('widthBtn');
   const hideBtn = shadow.getElementById('hideBtn');
   const fixBtn = shadow.getElementById('fixBtn');
-  const injectBtn = shadow.getElementById('injectBtn');
-  const memoryPill = shadow.getElementById('memoryPill');
+  const syncLabel = shadow.getElementById('syncLabel');
+  const syncPct = shadow.getElementById('syncPct');
+  const progressFill = shadow.getElementById('progressFill');
   const statusEl = shadow.getElementById('statusEl');
-  const compareChk = shadow.getElementById('compareChk');
   const emptyState = shadow.getElementById('emptyState');
-  const promptChip = shadow.getElementById('promptChip');
-  const responseShell = shadow.getElementById('responseShell');
+  const loadingCard = shadow.getElementById('loadingCard');
+  const resultsContainer = shadow.getElementById('resultsContainer');
+  const promptOut = shadow.getElementById('promptOut');
   const fixedOut = shadow.getElementById('fixedOut');
-  const resultActions = shadow.getElementById('resultActions');
   const copyBtn = shadow.getElementById('copyBtn');
-  const telemetryText = shadow.getElementById('telemetryText');
-  const rawCard = shadow.getElementById('rawCard');
-  const rawOut = shadow.getElementById('rawOut');
+  const telemetryPills = shadow.getElementById('telemetryPills');
+  const originalOut = shadow.getElementById('originalOut');
+  const compareOriginal = shadow.getElementById('compareOriginal');
+  const compareFixed = shadow.getElementById('compareFixed');
 
   let lastSyncedSignature = '';
-  let lastAutoSanitizedText = '';
   let syncTimer = null;
-  let lastSanitizedResult = null;
-  let autoSanitizeEnabled = false;
   let isProcessing = false;
   let fallbackThreadId = crypto.randomUUID();
 
@@ -378,7 +509,16 @@
   function setStatus(text, tone = 'neutral') {
     requestAnimationFrame(() => {
       statusEl.textContent = text;
-      statusEl.className = tone === 'ok' ? 'ok' : tone === 'err' ? 'err' : '';
+      statusEl.className = `status-line${tone === 'ok' ? ' ok' : tone === 'err' ? ' err' : ''}`;
+    });
+  }
+
+  function setSyncProgress(percent, label, syncing = false) {
+    requestAnimationFrame(() => {
+      progressFill.style.width = `${percent}%`;
+      syncPct.textContent = `${percent}%`;
+      syncPct.className = `sync-pct${syncing ? ' syncing' : ''}`;
+      syncLabel.textContent = label;
     });
   }
 
@@ -400,20 +540,6 @@
     return results;
   }
 
-  function findPromptInput() {
-    const selectors = [
-      'rich-textarea [contenteditable="true"]',
-      '.ql-editor[contenteditable="true"]',
-      'div[contenteditable="true"][role="textbox"]',
-      'textarea',
-    ];
-    for (const sel of selectors) {
-      const matches = queryAllDeep(document, sel);
-      if (matches.length) return matches[matches.length - 1];
-    }
-    return null;
-  }
-
   function isValidMessageNode(el) {
     if (!el) return false;
     if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], [role="banner"], rich-textarea')) {
@@ -425,11 +551,42 @@
     return true;
   }
 
-  function extractCleanNodeText(el) {
-    if (!el) return '';
-    const clone = el.cloneNode(true);
-    clone.querySelectorAll?.('button, [role="button"], mat-icon, svg, message-actions, .response-footer, tts-control, model-thoughts').forEach((n) => n.remove());
-    return (clone.textContent || el.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
+  /**
+   * Walks DOM nodes using textContent (never clipped by scroll viewport)
+   * while preserving paragraph, heading, list, and code-block line breaks.
+   */
+  function extractCleanNodeText(rootEl) {
+    if (!rootEl) return '';
+    const skipTags = new Set(['BUTTON', 'MAT-ICON', 'SVG', 'MESSAGE-ACTIONS', 'TTS-CONTROL', 'MODEL-THOUGHTS', 'SCRIPT', 'STYLE']);
+    const blockTags = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE', 'BLOCKQUOTE', 'TR']);
+    const chunks = [];
+
+    function walk(node) {
+      if (!node) return;
+      if (node.nodeType === Node.TEXT_NODE) {
+        chunks.push(node.nodeValue || '');
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const el = node;
+      if (skipTags.has(el.tagName)) return;
+      if (el.getAttribute?.('role') === 'button') return;
+      if (el.classList?.contains('response-footer')) return;
+      if (el.tagName === 'BR') {
+        chunks.push('\n');
+        return;
+      }
+      const isBlock = blockTags.has(el.tagName);
+      if (isBlock) chunks.push('\n');
+      if (el.tagName === 'LI') chunks.push('- ');
+      for (const child of el.childNodes) {
+        walk(child);
+      }
+      if (isBlock) chunks.push('\n');
+    }
+
+    walk(rootEl);
+    return chunks.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
   function getUserElements() {
@@ -457,6 +614,33 @@
     return [];
   }
 
+  function getUnscrolledFallbackText() {
+    const main = queryAllDeep(document, 'main, [role="main"], chat-window, infinite-scroller')[0] || document.body;
+    const userEls = getUserElements();
+    const lastPromptEl = userEls.length ? userEls[userEls.length - 1] : null;
+    const blocks = queryAllDeep(main, 'p, li, pre, h1, h2, h3, blockquote').filter((el) => {
+      if (!isValidMessageNode(el)) return false;
+      if (el.closest && el.closest('user-query')) return false;
+      if (lastPromptEl && !(lastPromptEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        return false;
+      }
+      return (el.textContent || '').trim().length > 0;
+    });
+    if (!blocks.length) return '';
+    const lastBlock = blocks[blocks.length - 1];
+    const turnContainer = lastBlock.closest?.('model-response, message-content, [class*="response"], [class*="turn"], article, section') || main;
+    return blocks
+      .filter((b) => turnContainer.contains(b))
+      .map((b) => extractCleanNodeText(b))
+      .filter(Boolean)
+      .join('\n\n')
+      .trim();
+  }
+
+  /**
+   * Captures ALL conversation turns from top to bottom (including unscrolled/offscreen DOM),
+   * pairing user input first followed by Gemini output.
+   */
   function extractConversationTurns() {
     const userEls = getUserElements().map((el) => ({ role: 'user', el }));
     const modelEls = getModelElements().map((el) => ({ role: 'assistant', el }));
@@ -475,50 +659,6 @@
       turns.push({ role: item.role, text });
     }
     return turns;
-  }
-
-  function getLatestUserPrompt() {
-    const els = getUserElements();
-    return els.length ? extractCleanNodeText(els[els.length - 1]) : '';
-  }
-
-  function getGeometryFallbackText() {
-    const main = queryAllDeep(document, 'main, [role="main"], chat-window, infinite-scroller')[0] || document.body;
-    const inputEl = findPromptInput();
-    const inputTop = inputEl ? inputEl.getBoundingClientRect().top : window.innerHeight - 80;
-    const userEls = getUserElements();
-    const lastPromptEl = userEls.length ? userEls[userEls.length - 1] : null;
-    const blocks = queryAllDeep(main, 'p, li, pre, h1, h2, h3, blockquote').filter((el) => {
-      if (!isValidMessageNode(el)) return false;
-      if (el.closest && el.closest('user-query')) return false;
-      if (lastPromptEl && !(lastPromptEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-        return false;
-      }
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 120 || rect.height === 0) return false;
-      if (rect.top < 64 || rect.bottom > inputTop) return false;
-      return (el.innerText || el.textContent || '').trim().length > 0;
-    });
-    if (!blocks.length) return '';
-    const lastBlock = blocks[blocks.length - 1];
-    const turnContainer = lastBlock.closest?.('model-response, message-content, [class*="response"], [class*="turn"], article, section') || main;
-    return blocks
-      .filter((b) => turnContainer.contains(b))
-      .map((b) => (b.innerText || b.textContent || '').trim())
-      .join('\n\n')
-      .trim();
-  }
-
-  function getLatestModelText(allowSelection = false) {
-    if (allowSelection) {
-      const selected = (window.getSelection()?.toString() || '').trim();
-      if (selected) return selected;
-    }
-    const models = getModelElements();
-    if (models.length) {
-      return extractCleanNodeText(models[models.length - 1]);
-    }
-    return getGeometryFallbackText();
   }
 
   function isGeminiStreaming() {
@@ -615,6 +755,21 @@
     }
   }
 
+  function extractDisplayText(data) {
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      if (typeof data.answer === 'string') {
+        const bullets = Array.isArray(data.key_points) && data.key_points.length
+          ? '\n\nKey Takeaways:\n' + data.key_points.map((k) => `• ${k}`).join('\n')
+          : '';
+        return data.answer + bullets;
+      }
+      return Object.entries(data)
+        .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+        .join('\n');
+    }
+    return String(data);
+  }
+
   function renderReadableData(container, data) {
     container.innerHTML = '';
     if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -654,76 +809,100 @@
     renderSafeMarkdown(container, String(data));
   }
 
-  function renderResult(result, promptText) {
-    lastSanitizedResult = { result, promptText };
+  function renderVerificationView(result, promptText, rawGeminiText, totalTurns) {
     requestAnimationFrame(() => {
       emptyState.classList.add('hidden');
-      if (promptText) {
-        promptChip.textContent = promptText;
-        promptChip.classList.remove('hidden');
-      } else {
-        promptChip.classList.add('hidden');
-      }
+      loadingCard.classList.add('hidden');
+      resultsContainer.classList.remove('hidden');
 
-      responseShell.classList.remove('hidden');
-      resultActions.classList.remove('hidden');
+      // 1. User Prompt
+      promptOut.textContent = promptText || '(Latest turn prompt)';
+
+      // 2. Verified & Fixed Result (Clean UI, no raw JSON)
       renderReadableData(fixedOut, result.data);
-
-      if (result.telemetry) {
-        telemetryText.textContent = `Verified · ${result.telemetry.latencyMs}ms`;
+      telemetryPills.innerHTML = '';
+      const pills = [
+        [`Context: ${totalTurns} turns`, true],
+        [`Status: ${result.telemetry?.driftDetected ? 'Improved & Fixed' : 'Verified'}`, true],
+        [`${result.telemetry?.latencyMs ?? 0}ms`, false],
+      ];
+      for (const [text, isOk] of pills) {
+        const span = document.createElement('span');
+        span.className = `pill${isOk ? ' ok' : ''}`;
+        span.textContent = text;
+        telemetryPills.appendChild(span);
       }
 
-      if (compareChk.checked && result.comparison) {
-        rawCard.classList.remove('hidden');
-        rawOut.textContent = result.comparison.normalModelOutput || '';
-      } else {
-        rawCard.classList.add('hidden');
-      }
+      // 3. Original Gemini Output
+      originalOut.textContent = rawGeminiText;
+
+      // 4. Side-by-Side Comparison
+      compareOriginal.textContent = rawGeminiText;
+      compareFixed.textContent = extractDisplayText(result.data);
     });
   }
 
   async function syncMemorySilently() {
-    if (isGeminiStreaming()) return;
+    if (isGeminiStreaming()) return null;
     const turns = extractConversationTurns();
-    if (!turns.length) return;
+    if (!turns.length) {
+      setSyncProgress(0, 'Waiting for chat turns...', false);
+      return [];
+    }
+
     const signature = `${getThreadId()}::${turns.length}::${turns[turns.length - 1].text.slice(0, 80)}`;
-    if (signature === lastSyncedSignature) return;
+    if (signature === lastSyncedSignature) return turns;
+
+    setSyncProgress(35, `Capturing ${turns.length} turn(s) (Input → Output)...`, true);
+    await new Promise((r) => setTimeout(r, 140));
+    setSyncProgress(72, 'Saving full chat to backend memory...', true);
 
     const res = await chrome.runtime.sendMessage({
       type: 'SYNC_THREAD',
       threadId: getThreadId(),
       turns,
     });
+
     if (res?.ok) {
       lastSyncedSignature = signature;
-      requestAnimationFrame(() => {
-        memoryPill.textContent = `Memory: ${turns.length} turn${turns.length === 1 ? '' : 's'}`;
-      });
+      setSyncProgress(100, `Stored complete chat (${turns.length} turns · Input → Output)`, false);
+    } else {
+      setSyncProgress(0, 'Sync paused — retrying on next update', false);
     }
+    return turns;
   }
 
-  async function verifyLatestReply(force = true) {
+  async function verifyLastPrompt() {
     if (isProcessing) return;
-    if (!force && isGeminiStreaming()) return;
-
-    const rawText = getLatestModelText(force);
-    if (!rawText) {
-      if (force) setStatus('No Gemini reply found yet (send a prompt or highlight text)', 'err');
-      return;
-    }
-    if (!force && rawText === lastAutoSanitizedText) return;
-
     isProcessing = true;
     fixBtn.disabled = true;
-    lastAutoSanitizedText = rawText;
-    const turns = extractConversationTurns();
-    const promptText = getLatestUserPrompt();
-    const priorHistory = turns.length > 1 && turns[turns.length - 1].role === 'assistant'
-      ? turns.slice(0, -1)
-      : turns;
 
-    setStatus('Verifying latest reply with full conversation memory...');
     try {
+      const turns = (await syncMemorySilently()) || extractConversationTurns();
+      const userTurns = turns.filter((t) => t.role === 'user');
+      const modelTurns = turns.filter((t) => t.role === 'assistant');
+
+      const promptText = userTurns.length ? userTurns[userTurns.length - 1].text : '';
+      const rawText = (window.getSelection()?.toString() || '').trim()
+        || (modelTurns.length ? modelTurns[modelTurns.length - 1].text : '')
+        || getUnscrolledFallbackText();
+
+      if (!rawText) {
+        setStatus('No Gemini reply found yet for the last prompt.', 'err');
+        return;
+      }
+
+      requestAnimationFrame(() => {
+        emptyState.classList.add('hidden');
+        resultsContainer.classList.add('hidden');
+        loadingCard.classList.remove('hidden');
+      });
+      setStatus(`Auditing last prompt with ${turns.length} turns of stored memory...`);
+
+      const priorHistory = turns.length > 1 && turns[turns.length - 1].role === 'assistant'
+        ? turns.slice(0, -1)
+        : turns;
+
       const res = await chrome.runtime.sendMessage({
         type: 'SANITIZE_RESPONSE',
         rawText,
@@ -734,11 +913,13 @@
       });
 
       if (!res?.ok) {
+        loadingCard.classList.add('hidden');
         setStatus(res?.error || 'Verification failed', 'err');
         return;
       }
-      renderResult(res.result, promptText);
-      setStatus('Verified & corrected using full thread memory', 'ok');
+
+      renderVerificationView(res.result, promptText, rawText, turns.length);
+      setStatus('Last prompt verified and corrected using full chat memory.', 'ok');
     } finally {
       isProcessing = false;
       fixBtn.disabled = false;
@@ -760,82 +941,27 @@
     drawer.classList.remove('hidden');
   });
 
-  compareChk.addEventListener('change', () => {
-    if (lastSanitizedResult) {
-      renderResult(lastSanitizedResult.result, lastSanitizedResult.promptText);
-    }
-  });
-
   copyBtn.addEventListener('click', async () => {
     const text = (fixedOut.innerText || fixedOut.textContent || '').trim();
     if (!text) return;
     await navigator.clipboard.writeText(text);
-    setStatus('Copied verified answer', 'ok');
-  });
-
-  injectBtn.addEventListener('click', async () => {
-    const input = findPromptInput();
-    if (!input) {
-      setStatus('Gemini prompt box not found', 'err');
-      return;
-    }
-    const res = await chrome.runtime.sendMessage({ type: 'GET_RULESET' });
-    if (!res?.ok) {
-      setStatus(res?.error || 'Could not load schema ruleset', 'err');
-      return;
-    }
-    const currentText = (input.value ?? input.innerText ?? '').trim();
-    const block = [
-      currentText,
-      '',
-      'Follow Phase 1 (unconstrained reasoning) and Phase 2 (strict JSON output matching this schema):',
-      JSON.stringify(res.ruleset, null, 2),
-    ].filter(Boolean).join('\n');
-
-    if ('value' in input && input.tagName === 'TEXTAREA') {
-      input.value = block;
-    } else {
-      input.innerText = block;
-    }
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    setStatus('Schema rules injected into Gemini prompt', 'ok');
+    setStatus('Copied verified result.', 'ok');
   });
 
   fixBtn.addEventListener('click', async () => {
-    await syncMemorySilently();
-    await verifyLatestReply(true);
+    await verifyLastPrompt();
   });
 
   async function initObserver() {
-    const cfgRes = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
-    if (cfgRes?.ok) {
-      compareChk.checked = Boolean(cfgRes.config.showComparison);
-      autoSanitizeEnabled = Boolean(cfgRes.config.autoSanitize);
-    }
-
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local') return;
-      if (changes.autoSanitize) autoSanitizeEnabled = Boolean(changes.autoSanitize.newValue);
-      if (changes.showComparison) {
-        compareChk.checked = Boolean(changes.showComparison.newValue);
-        if (lastSanitizedResult) {
-          renderResult(lastSanitizedResult.result, lastSanitizedResult.promptText);
-        }
-      }
-    });
-
     const observer = new MutationObserver(() => {
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(async () => {
-        await syncMemorySilently();
-        if (autoSanitizeEnabled) {
-          await verifyLatestReply(false);
-        }
-      }, 1500);
+      syncTimer = setTimeout(() => {
+        syncMemorySilently();
+      }, 1300);
     });
 
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    setTimeout(() => syncMemorySilently(), 1400);
+    setTimeout(() => syncMemorySilently(), 1000);
   }
 
   initObserver();

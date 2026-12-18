@@ -188,6 +188,28 @@ export function createApp() {
 
     if (isDatabaseConnected()) {
       const pool = getPool();
+      const existingRes = await pool?.query(
+        `SELECT last_clean_context FROM thread_registry
+         WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2
+         LIMIT 1`,
+        [threadId, authenticatedClientId]
+      );
+      const existingTurns: ChatTurn[] = Array.isArray(existingRes?.rows[0]?.last_clean_context)
+        ? (existingRes.rows[0].last_clean_context as ChatTurn[])
+        : [];
+
+      // If Gemini virtualized/unmounted older turns at the top, keep the earlier prefix.
+      let mergedTurns = turns;
+      if (existingTurns.length > 0 && turns.length > 0) {
+        const firstNew = turns[0];
+        const overlapIdx = existingTurns.findIndex(
+          (t) => t.role === firstNew.role && t.text === firstNew.text
+        );
+        if (overlapIdx > 0) {
+          mergedTurns = [...existingTurns.slice(0, overlapIdx), ...turns].slice(-60);
+        }
+      }
+
       await pool?.query(
         `INSERT INTO thread_registry (thread_id, client_id, locked_engine, last_clean_context, updated_at)
          VALUES ($1, $2, 'gemini', $3, NOW())
@@ -195,7 +217,7 @@ export function createApp() {
            SET last_clean_context = EXCLUDED.last_clean_context,
                updated_at = NOW()
          WHERE thread_registry.client_id IS NOT DISTINCT FROM EXCLUDED.client_id`,
-        [threadId, authenticatedClientId, JSON.stringify(turns)]
+        [threadId, authenticatedClientId, JSON.stringify(mergedTurns)]
       );
     }
 
