@@ -49,7 +49,13 @@
       border-radius: 8px;
       padding: 8px 10px;
     }
-    .card h4 { margin: 0 0 4px; font-size: 11px; color: #9aa0a6; text-transform: uppercase; }
+    .card h4 { margin: 0 0 6px; font-size: 11px; color: #9aa0a6; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; }
+    .clean-prose { font-size: 13px; line-height: 1.55; color: #e3e3e3; }
+    .clean-prose p { margin: 0 0 6px; white-space: pre-wrap; }
+    .clean-prose ul { margin: 4px 0 0; padding-left: 18px; }
+    .clean-prose li { margin-bottom: 3px; }
+    .kv-row { font-size: 12px; margin-bottom: 4px; }
+    .kv-row strong { color: #8ab4f8; text-transform: capitalize; margin-right: 4px; }
     .card pre {
       margin: 0;
       white-space: pre-wrap;
@@ -83,12 +89,16 @@
         </label>
         <div class="status" id="statusEl">Ready on gemini.google.com</div>
         <div class="card hidden" id="fixedCard">
-          <h4>Middleware Clean Output</h4>
-          <pre id="fixedOut"></pre>
+          <h4><span>Final Improved Output</span><button type="button" class="btn" id="copyBtn">Copy</button></h4>
+          <div id="fixedOut" class="clean-prose"></div>
         </div>
         <div class="card hidden" id="rawCard">
           <h4>Normal Gemini Output</h4>
           <pre id="rawOut"></pre>
+        </div>
+        <div class="card hidden" id="jsonCard">
+          <h4>Middleware Verified JSON</h4>
+          <pre id="jsonOut"></pre>
         </div>
         <div class="pills hidden" id="pillsEl"></div>
       </div>
@@ -106,13 +116,18 @@
   const statusEl = shadow.getElementById('statusEl');
   const fixedCard = shadow.getElementById('fixedCard');
   const fixedOut = shadow.getElementById('fixedOut');
+  const copyBtn = shadow.getElementById('copyBtn');
   const rawCard = shadow.getElementById('rawCard');
   const rawOut = shadow.getElementById('rawOut');
+  const jsonCard = shadow.getElementById('jsonCard');
+  const jsonOut = shadow.getElementById('jsonOut');
   const pillsEl = shadow.getElementById('pillsEl');
 
   let lastProcessedText = '';
   let debounceTimer = null;
   let lastSanitizedResult = null;
+  let autoSanitizeEnabled = true;
+  let isProcessing = false;
   const threadId = crypto.randomUUID();
 
   function setStatus(text, isError = false) {
@@ -188,17 +203,60 @@
     return (last.innerText || last.textContent || '').trim();
   }
 
+  function isGeminiStreaming() {
+    const stopBtns = queryAllDeep(document, 'button[aria-label*="Stop"], button[aria-label*="stop"], mat-progress-bar');
+    return stopBtns.some((el) => el.offsetParent !== null);
+  }
+
+  function renderReadableData(container, data) {
+    container.innerHTML = '';
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      if (typeof data.answer === 'string') {
+        const p = document.createElement('p');
+        p.textContent = data.answer;
+        container.appendChild(p);
+        if (Array.isArray(data.key_points) && data.key_points.length > 0) {
+          const ul = document.createElement('ul');
+          for (const item of data.key_points) {
+            const li = document.createElement('li');
+            li.textContent = String(item);
+            ul.appendChild(li);
+          }
+          container.appendChild(ul);
+        }
+        return;
+      }
+      for (const [k, v] of Object.entries(data)) {
+        const row = document.createElement('div');
+        row.className = 'kv-row';
+        const strong = document.createElement('strong');
+        strong.textContent = `${k.replace(/_/g, ' ')}:`;
+        const span = document.createElement('span');
+        span.textContent = Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v);
+        row.append(strong, span);
+        container.appendChild(row);
+      }
+      return;
+    }
+    const p = document.createElement('p');
+    p.textContent = String(data);
+    container.appendChild(p);
+  }
+
   function renderResult(result) {
     lastSanitizedResult = result;
     requestAnimationFrame(() => {
       fixedCard.classList.remove('hidden');
-      fixedOut.textContent = JSON.stringify(result.data, null, 2);
+      renderReadableData(fixedOut, result.data);
 
       if (compareChk.checked && result.comparison) {
         rawCard.classList.remove('hidden');
         rawOut.textContent = result.comparison.normalModelOutput || '';
+        jsonCard.classList.remove('hidden');
+        jsonOut.textContent = JSON.stringify(result.data, null, 2);
       } else {
         rawCard.classList.add('hidden');
+        jsonCard.classList.add('hidden');
       }
 
       if (result.telemetry) {
@@ -206,8 +264,7 @@
         pillsEl.innerHTML = '';
         const items = [
           `Tokens: ${result.telemetry.tokensUsed}`,
-          `Drift: ${result.telemetry.driftDetected ? 'Fixed' : 'None'}`,
-          `Retries: ${result.telemetry.retryCount}`,
+          `Status: ${result.telemetry.driftDetected ? 'Improved & Healed' : 'Verified'}`,
           `${result.telemetry.latencyMs}ms`,
         ];
         for (const item of items) {
@@ -221,6 +278,13 @@
   }
 
   async function sanitizeLatest(force = false) {
+    if (isProcessing && !force) return;
+    if (!force && isGeminiStreaming()) {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => sanitizeLatest(false), 900);
+      return;
+    }
+
     const rawText = getLatestModelText(force);
     if (!rawText) {
       if (force) setStatus('No Gemini response found (send a prompt or highlight a reply)', true);
@@ -228,22 +292,27 @@
     }
     if (!force && rawText === lastProcessedText) return;
 
+    isProcessing = true;
     lastProcessedText = rawText;
-    setStatus('Validating & self-healing via Render...');
-    const res = await chrome.runtime.sendMessage({
-      type: 'SANITIZE_RESPONSE',
-      rawText,
-      prompt: getLatestUserPrompt(),
-      threadId,
-      includeComparison: true,
-    });
+    setStatus('Auditing & improving Gemini output...');
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'SANITIZE_RESPONSE',
+        rawText,
+        prompt: getLatestUserPrompt(),
+        threadId,
+        includeComparison: true,
+      });
 
-    if (!res?.ok) {
-      setStatus(res?.error || 'Sanitize failed', true);
-      return;
+      if (!res?.ok) {
+        setStatus(res?.error || 'Sanitize failed', true);
+        return;
+      }
+      renderResult(res.result);
+      setStatus(res.result.telemetry?.driftDetected ? 'Auto-fixed & improved cleanly' : 'Verified & ready');
+    } finally {
+      isProcessing = false;
     }
-    renderResult(res.result);
-    setStatus(res.result.telemetry?.driftDetected ? 'Drift detected & healed cleanly' : 'Schema verified');
   }
 
   minimizeBtn.addEventListener('click', () => {
@@ -283,6 +352,13 @@
     setStatus('Schema rules injected into Gemini prompt');
   });
 
+  copyBtn.addEventListener('click', async () => {
+    const text = (fixedOut.innerText || fixedOut.textContent || '').trim();
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    setStatus('Copied improved output');
+  });
+
   fixBtn.addEventListener('click', async () => {
     await sanitizeLatest(true);
   });
@@ -291,18 +367,30 @@
     const cfgRes = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
     if (cfgRes?.ok) {
       compareChk.checked = Boolean(cfgRes.config.showComparison);
+      autoSanitizeEnabled = Boolean(cfgRes.config.autoSanitize);
     }
 
-    const observer = new MutationObserver(async () => {
-      const res = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
-      if (!res?.ok || !res.config.autoSanitize) return;
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes.autoSanitize) autoSanitizeEnabled = Boolean(changes.autoSanitize.newValue);
+      if (changes.showComparison) {
+        compareChk.checked = Boolean(changes.showComparison.newValue);
+        if (lastSanitizedResult) renderResult(lastSanitizedResult);
+      }
+    });
+
+    const observer = new MutationObserver(() => {
+      if (!autoSanitizeEnabled) return;
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         sanitizeLatest(false);
-      }, 1400);
+      }, 1500);
     });
 
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    if (autoSanitizeEnabled) {
+      setTimeout(() => sanitizeLatest(false), 1200);
+    }
   }
 
   initObserver();

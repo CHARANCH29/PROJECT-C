@@ -217,8 +217,15 @@ export function createApp() {
 
     try {
       if (!sanitized.recoverySuccess) {
+        const auditInstruction = [
+          'Audit the draft Gemini response below against the user prompt.',
+          'Fix any factual, logical, or structural errors, fill in missing helpful details without cutting depth, and produce a cleaner, stronger final version.',
+          prompt ? `Original User Prompt:\n${prompt}` : '',
+          `Original Gemini Response:\n${rawText}`,
+        ].filter(Boolean).join('\n\n');
+
         const repairPrompt = buildDualPhasePrompt(
-          prompt || `Convert and fix the following model output into the exact JSON Schema:\n\n${rawText}`,
+          auditInstruction,
           ruleset,
           sanitized.validationErrors
         );
