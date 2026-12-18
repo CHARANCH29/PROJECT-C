@@ -983,33 +983,88 @@
 
   function getSidebarChatTitle(threadId) {
     if (!threadId || !String(threadId).startsWith('gemini-')) return '';
-    const fromVisible = getVisibleSidebarChats().find((entry) => entry.id === threadId);
-    if (fromVisible?.title) return fromVisible.title;
+    const genericTitles = new Set(['new chat', 'gemini', 'google gemini', 'chats', 'recent', 'notebooks', 'gems', 'my stuff', 'chat']);
+    const isGoodTitle = (raw) => {
+      const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!cleaned || cleaned.length < 2) return '';
+      if (genericTitles.has(cleaned.toLowerCase()) || /^Chat \d+$/i.test(cleaned)) return '';
+      return cleaned;
+    };
 
-    const links = queryAllDeep(document, 'a[href*="/app/"]');
-    const genericTitles = new Set(['new chat', 'gemini', 'chats', 'recent', 'notebooks', 'gems']);
-
-    for (const a of links) {
-      const href = a.getAttribute?.('href') || '';
-      if (extractChatId(href) !== threadId) continue;
-
-      const titleEl = a.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]');
-      const candidates = [
-        extractCleanTitleText(titleEl),
-        extractCleanTitleText(a),
-        (a.getAttribute?.('title') || '').trim(),
-        (a.getAttribute?.('aria-label') || '').trim(),
-      ];
-
-      for (const raw of candidates) {
-        const cleaned = (raw || '').replace(/\s+/g, ' ').trim();
-        if (cleaned && !genericTitles.has(cleaned.toLowerCase())) {
-          return cleaned;
+    // 1. Check matching sidebar rows/links even if the left sidebar is collapsed on narrower laptop screens.
+    const candidatesEls = queryAllDeep(
+      document,
+      'a[href*="/app/"], [data-test-id="conversation"], .conversation, conversations-list [role="listitem"], conversations-list [role="button"]'
+    );
+    for (const el of candidatesEls) {
+      if (el.closest && el.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history, user-query, model-response, chat-window')) {
+        continue;
+      }
+      const anchor = el.matches?.('a[href*="/app/"]') ? el : el.querySelector?.('a[href*="/app/"]');
+      let rowId = anchor ? extractChatId(anchor.getAttribute?.('href') || '') : '';
+      if (!rowId) {
+        let cur = el;
+        for (let i = 0; i < 4 && cur; i++) {
+          const jslog = cur.getAttribute?.('jslog') || cur.getAttribute?.('data-conversation-id') || cur.id || '';
+          const match = jslog.match(/\bc_([a-zA-Z0-9_-]{6,})\b/);
+          if (match?.[1]) {
+            rowId = `gemini-${match[1]}`;
+            break;
+          }
+          cur = cur.parentElement;
         }
       }
+      if (rowId !== threadId) continue;
+
+      const titleEl = el.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]');
+      const rawCandidates = [
+        extractCleanTitleText(titleEl),
+        extractCleanTitleText(el),
+        el.getAttribute?.('title'),
+        el.getAttribute?.('aria-label'),
+        anchor?.getAttribute?.('title'),
+        anchor?.getAttribute?.('aria-label'),
+      ];
+      for (const raw of rawCandidates) {
+        const good = isGoodTitle(raw);
+        if (good) return good;
+      }
     }
+
+    // 2. Check the active/selected item in the sidebar when Gemini omits href/jslog on the row.
+    const activeSidebarEls = queryAllDeep(
+      document,
+      'conversations-list [aria-current="page"], conversations-list [aria-selected="true"], conversations-list .selected, .conversation.selected, [data-test-id="conversation"].selected'
+    );
+    for (const el of activeSidebarEls) {
+      if (el.closest && el.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history')) continue;
+      const titleEl = el.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]') || el;
+      const good = isGoodTitle(extractCleanTitleText(titleEl));
+      if (good) return good;
+    }
+
+    // 3. Check the active conversation header title shown inside Gemini's top bar.
+    const headerTitleEls = queryAllDeep(
+      document,
+      '[data-test-id="conversation-title"], top-bar-actions .conversation-title, chat-window .conversation-title'
+    );
+    for (const el of headerTitleEls) {
+      if (el.closest && el.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history')) continue;
+      const good = isGoodTitle(extractCleanTitleText(el));
+      if (good) return good;
+    }
+
+    // 4. Fallback to document.title if Gemini updated the browser tab title for this chat.
+    const docTitle = String(document.title || '')
+      .replace(/\s*[-|–]\s*(Google\s+)?Gemini\s*$/i, '')
+      .trim();
+    const goodDoc = isGoodTitle(docTitle);
+    if (goodDoc) return goodDoc;
+
     return '';
   }
+
+  let titlePromoteTimer = null;
 
   async function maybePromoteChatTitleFromSidebar(threadId, turns) {
     const userTurnCount = Array.isArray(turns)
@@ -1018,7 +1073,16 @@
     if (userTurnCount < 3) return false;
 
     const sidebarTitle = getSidebarChatTitle(threadId);
-    if (!sidebarTitle || sidebarTitle === currentChatLabel) return false;
+    if (!sidebarTitle) {
+      if (currentChatLabel === 'Chat' && !titlePromoteTimer) {
+        titlePromoteTimer = setTimeout(() => {
+          titlePromoteTimer = null;
+          syncMemorySilently();
+        }, 2000);
+      }
+      return false;
+    }
+    if (sidebarTitle === currentChatLabel) return false;
 
     currentChatLabel = sidebarTitle;
     await safeSendMessage({
