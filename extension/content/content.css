@@ -5,3 +5,26 @@
   right: 0;
   z-index: 2147483647;
 }
+
+html[data-projc-open="1"] {
+  --projc-drawer-w: clamp(360px, 27vw, 540px);
+  overflow-x: hidden !important;
+}
+
+html[data-projc-open="1"][data-projc-wide="1"] {
+  --projc-drawer-w: min(50vw, 820px);
+}
+
+html[data-projc-open="1"] body {
+  width: calc(100vw - var(--projc-drawer-w)) !important;
+  max-width: calc(100vw - var(--projc-drawer-w)) !important;
+  overflow-x: hidden !important;
+  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-projc-open="1"] bard-sidenav-container,
+html[data-projc-open="1"] mat-sidenav-container,
+html[data-projc-open="1"] chat-window,
+html[data-projc-open="1"] .input-area-container {
+  max-width: calc(100vw - var(--projc-drawer-w)) !important;
+}

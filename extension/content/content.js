@@ -500,10 +500,45 @@
   let syncTimer = null;
   let isProcessing = false;
   let fallbackThreadId = crypto.randomUUID();
+  let lastPathname = location.pathname;
+  let hadTurnsInCurrentChat = false;
+
+  document.documentElement.setAttribute('data-projc-open', '1');
 
   function getThreadId() {
     const match = location.pathname.match(/\/app\/([a-zA-Z0-9_-]+)/);
     return match?.[1] ? `gemini-${match[1]}` : fallbackThreadId;
+  }
+
+  function resetForNewChat() {
+    fallbackThreadId = crypto.randomUUID();
+    lastSyncedSignature = '';
+    hadTurnsInCurrentChat = false;
+    setSyncProgress(0, 'New chat · Waiting for prompt...', false);
+    setStatus('Started from 0%. Send a prompt in Gemini to sync memory.');
+    requestAnimationFrame(() => {
+      loadingCard.classList.add('hidden');
+      resultsContainer.classList.add('hidden');
+      emptyState.classList.remove('hidden');
+      promptOut.textContent = '';
+      fixedOut.innerHTML = '';
+      originalOut.textContent = '';
+      compareOriginal.textContent = '';
+      compareFixed.textContent = '';
+    });
+  }
+
+  function checkChatChange(turns) {
+    if (location.pathname !== lastPathname) {
+      lastPathname = location.pathname;
+      resetForNewChat();
+      return true;
+    }
+    if (hadTurnsInCurrentChat && Array.isArray(turns) && turns.length === 0) {
+      resetForNewChat();
+      return true;
+    }
+    return false;
   }
 
   function setStatus(text, tone = 'neutral') {
@@ -545,7 +580,7 @@
     if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], [role="banner"], rich-textarea')) {
       return false;
     }
-    if (el.querySelector && el.querySelector('nav, aside, [role="navigation"], rich-textarea, input, textarea, [contenteditable="true"], [aria-label*="New chat"]')) {
+    if (el.querySelector && el.querySelector('nav, aside, [role="navigation"], rich-textarea, [aria-label*="New chat"]')) {
       return false;
     }
     return true;
@@ -557,7 +592,7 @@
    */
   function extractCleanNodeText(rootEl) {
     if (!rootEl) return '';
-    const skipTags = new Set(['BUTTON', 'MAT-ICON', 'SVG', 'MESSAGE-ACTIONS', 'TTS-CONTROL', 'MODEL-THOUGHTS', 'SCRIPT', 'STYLE']);
+    const skipTags = new Set(['BUTTON', 'MAT-ICON', 'SVG', 'MESSAGE-ACTIONS', 'TTS-CONTROL', 'MODEL-THOUGHTS', 'SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT']);
     const blockTags = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE', 'BLOCKQUOTE', 'TR']);
     const chunks = [];
 
@@ -590,11 +625,19 @@
   }
 
   function getUserElements() {
-    return queryAllDeep(document, 'user-query, [class*="user-query"], [data-message-author-role="user"]').filter((el) => {
-      if (!isValidMessageNode(el)) return false;
-      if (el.querySelector && el.querySelector('model-response, message-content')) return false;
-      return extractCleanNodeText(el).length > 0;
-    });
+    const groups = [
+      'user-query .query-text, user-query .user-query-bubble-with-background, user-query',
+      '[class*="user-query"], [class*="query-text"], [data-message-author-role="user"]',
+    ];
+    for (const sel of groups) {
+      const found = queryAllDeep(document, sel).filter((el) => {
+        if (!isValidMessageNode(el)) return false;
+        if (el.querySelector && el.querySelector('model-response, message-content')) return false;
+        return extractCleanNodeText(el).length > 0;
+      });
+      if (found.length) return found;
+    }
+    return [];
   }
 
   function getModelElements() {
@@ -658,6 +701,33 @@
       }
       turns.push({ role: item.role, text });
     }
+
+    // Fallback if Gemini hides turns inside conversation-container or custom elements.
+    if (turns.length === 0) {
+      const main = queryAllDeep(document, 'main, [role="main"], chat-window, infinite-scroller')[0];
+      if (main) {
+        const blocks = queryAllDeep(main, 'p, pre, h1, h2, h3, blockquote').filter((el) => isValidMessageNode(el) && extractCleanNodeText(el).length > 0);
+        const mainRect = main.getBoundingClientRect();
+        let currentRole = null;
+        let currentText = [];
+        for (const b of blocks) {
+          const rect = b.getBoundingClientRect();
+          const role = rect.left > mainRect.left + mainRect.width * 0.28 ? 'user' : 'assistant';
+          const txt = extractCleanNodeText(b);
+          if (!txt) continue;
+          if (currentRole && currentRole !== role && currentText.length) {
+            turns.push({ role: currentRole, text: currentText.join('\n\n') });
+            currentText = [];
+          }
+          currentRole = role;
+          currentText.push(txt);
+        }
+        if (currentRole && currentText.length) {
+          turns.push({ role: currentRole, text: currentText.join('\n\n') });
+        }
+      }
+    }
+
     return turns;
   }
 
@@ -845,10 +915,14 @@
   async function syncMemorySilently() {
     if (isGeminiStreaming()) return null;
     const turns = extractConversationTurns();
+    if (checkChatChange(turns)) {
+      if (!turns.length) return [];
+    }
     if (!turns.length) {
       setSyncProgress(0, 'Waiting for chat turns...', false);
       return [];
     }
+    hadTurnsInCurrentChat = true;
 
     const signature = `${getThreadId()}::${turns.length}::${turns[turns.length - 1].text.slice(0, 80)}`;
     if (signature === lastSyncedSignature) return turns;
@@ -929,16 +1003,23 @@
   widthBtn.addEventListener('click', () => {
     const wide = drawer.classList.toggle('wide');
     widthBtn.textContent = wide ? '1/4 Width' : '1/2 Width';
+    if (wide) {
+      document.documentElement.setAttribute('data-projc-wide', '1');
+    } else {
+      document.documentElement.removeAttribute('data-projc-wide');
+    }
   });
 
   hideBtn.addEventListener('click', () => {
     drawer.classList.add('hidden');
     openFab.classList.remove('hidden');
+    document.documentElement.removeAttribute('data-projc-open');
   });
 
   openFab.addEventListener('click', () => {
     openFab.classList.add('hidden');
     drawer.classList.remove('hidden');
+    document.documentElement.setAttribute('data-projc-open', '1');
   });
 
   copyBtn.addEventListener('click', async () => {
@@ -954,10 +1035,21 @@
 
   async function initObserver() {
     const observer = new MutationObserver(() => {
+      if (location.pathname !== lastPathname) {
+        lastPathname = location.pathname;
+        resetForNewChat();
+      }
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
         syncMemorySilently();
       }, 1300);
+    });
+
+    window.addEventListener('popstate', () => {
+      if (location.pathname !== lastPathname) {
+        lastPathname = location.pathname;
+        resetForNewChat();
+      }
     });
 
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
