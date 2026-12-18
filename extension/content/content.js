@@ -1488,9 +1488,12 @@
     return document.body;
   }
 
+  const SUGGESTION_AND_NOISE_SELECTOR =
+    '#projc-shield-host, nav, aside, mat-sidenav, conversations-list, side-navigation-content, [class*="conversation-list"], [role="navigation"], [role="banner"], .input-area, .input-area-container, [class*="suggestion"], [data-test-id*="suggestion"], [data-test-id*="follow-up"], [data-test-id*="chip"], zero-state, starter-prompts, prompt-suggestions, follow-up-prompts, related-queries, intent-chips, mat-chip, mat-chip-set, mat-chip-listbox';
+
   function isValidMessageNode(el) {
     if (!el) return false;
-    if (el.closest && el.closest('#projc-shield-host, nav, aside, mat-sidenav, conversations-list, side-navigation-content, [class*="conversation-list"], [role="navigation"], [role="banner"], .input-area, .input-area-container')) {
+    if (el.closest && el.closest(SUGGESTION_AND_NOISE_SELECTOR)) {
       return false;
     }
     if (el.querySelector && el.querySelector('nav, aside, mat-sidenav, conversations-list, [role="navigation"], .input-area, .input-area-container, [aria-label*="New chat"]')) {
@@ -1518,6 +1521,7 @@
         if (tag && skipTags.has(tag)) return;
         if (el.getAttribute?.('role') === 'button' || el.getAttribute?.('aria-hidden') === 'true') return;
         if (el.classList?.contains('response-footer') || el.classList?.contains('cdk-visually-hidden') || el.classList?.contains('visually-hidden') || el.classList?.contains('sr-only')) return;
+        if (el.matches?.('[class*="suggestion"], [data-test-id*="suggestion"], [data-test-id*="follow-up"], [data-test-id*="chip"], zero-state, prompt-suggestions, follow-up-prompts, related-queries, intent-chips, mat-chip, mat-chip-set, mat-chip-listbox')) return;
         if (tag === 'BR') {
           chunks.push('\n');
           return;
@@ -1582,6 +1586,7 @@
     for (const sel of selectors) {
       const found = queryAllDeep(root, sel).filter((el) => {
         if (!isValidMessageNode(el)) return false;
+        if (el.closest && el.closest('model-response, message-content, [data-message-author-role="model"], button, [role="button"], [role="option"]')) return false;
         if (el.querySelector && el.querySelector('model-response, message-content')) return false;
         return extractUserPromptText(el).length > 0;
       });
