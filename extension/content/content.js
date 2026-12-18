@@ -975,7 +975,10 @@
     if (!rootEl) return '';
     try {
       const clone = rootEl.cloneNode(true);
-      const noisy = clone.querySelectorAll('button, mat-icon, svg, [role="button"], .cdk-visually-hidden, [aria-hidden="true"]');
+      // Only strip icons, hidden accessibility labels, and trailing row action menus — keep title wrappers even if clickable.
+      const noisy = clone.querySelectorAll(
+        'mat-icon, svg, .cdk-visually-hidden, .visually-hidden, .sr-only, [aria-hidden="true"], .conversation-actions-container, [data-test-id*="actions"], button[aria-haspopup], button[aria-label*="More"], button[aria-label*="menu"], button[aria-label*="Option"]'
+      );
       noisy.forEach((node) => node.remove());
       return (clone.textContent || '').replace(/\s+/g, ' ').trim();
     } catch {
@@ -983,9 +986,41 @@
     }
   }
 
+  function isExcludedSidebarNoise(el) {
+    if (!el) return true;
+    return Boolean(
+      el.closest?.(
+        '#projc-shield-host, infinite-scroller.chat-history, .chat-history, user-query, model-response, chat-window, footer, bard-sidenav-footer, [class*="footer"], [class*="profile"], [class*="account"], [data-test-id*="profile"], [data-test-id*="account"], [data-test-id*="settings"], [aria-label*="Account"], [aria-label*="Settings"], [aria-label*="Help"], [aria-label*="Upgrade"]'
+      )
+    );
+  }
+
+  function elementHasThreadId(el, rawId) {
+    if (!el || !rawId) return false;
+    let cur = el;
+    for (let i = 0; i < 4 && cur; i++) {
+      const attrs = [
+        cur.getAttribute?.('href'),
+        cur.getAttribute?.('jslog'),
+        cur.getAttribute?.('data-conversation-id'),
+        cur.id,
+      ];
+      if (attrs.some((val) => val && val.includes(rawId))) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
   function getSidebarChatTitle(threadId) {
     if (!threadId || !String(threadId).startsWith('gemini-')) return '';
-    const genericTitles = new Set(['new chat', 'gemini', 'google gemini', 'chats', 'recent', 'notebooks', 'gems', 'my stuff', 'chat']);
+    const rawId = String(threadId).replace(/^gemini-/, '');
+    const genericTitles = new Set([
+      'new chat', 'gemini', 'google gemini', 'chats', 'recent', 'notebooks',
+      'gems', 'my stuff', 'chat', 'pro', 'gemini pro', 'gemini advanced',
+      'settings', 'settings & help', 'help', 'activity', 'upgrade',
+    ]);
     const isGoodTitle = (raw) => {
       const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
       if (!cleaned || cleaned.length < 2) return '';
@@ -993,70 +1028,61 @@
       return cleaned;
     };
 
-    // 1. Check matching sidebar rows/links even if the left sidebar is collapsed on narrower laptop screens.
-    const candidatesEls = queryAllDeep(
-      document,
-      'a[href*="/app/"], [data-test-id="conversation"], .conversation, conversations-list [role="listitem"], conversations-list [role="button"]'
-    );
-    for (const el of candidatesEls) {
-      if (el.closest && el.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history, user-query, model-response, chat-window')) {
-        continue;
-      }
-      const anchor = el.matches?.('a[href*="/app/"]') ? el : el.querySelector?.('a[href*="/app/"]');
-      let rowId = anchor ? extractChatId(anchor.getAttribute?.('href') || '') : '';
-      if (!rowId) {
-        let cur = el;
-        for (let i = 0; i < 4 && cur; i++) {
-          const jslog = cur.getAttribute?.('jslog') || cur.getAttribute?.('data-conversation-id') || cur.id || '';
-          const match = jslog.match(/\bc_([a-zA-Z0-9_-]{6,})\b/);
-          if (match?.[1]) {
-            rowId = `gemini-${match[1]}`;
-            break;
-          }
-          cur = cur.parentElement;
-        }
-      }
-      if (rowId !== threadId) continue;
-
-      const titleEl = el.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]');
+    const readRowTitle = (el) => {
+      if (!el) return '';
+      const rowContainer = el.closest?.('[data-test-id="conversation"], .conversation, [role="listitem"]') || el;
+      const titleNode = rowContainer.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]');
       const rawCandidates = [
-        extractCleanTitleText(titleEl),
+        extractCleanTitleText(titleNode),
         extractCleanTitleText(el),
+        extractCleanTitleText(rowContainer),
         el.getAttribute?.('title'),
-        el.getAttribute?.('aria-label'),
-        anchor?.getAttribute?.('title'),
-        anchor?.getAttribute?.('aria-label'),
+        rowContainer.getAttribute?.('title'),
       ];
       for (const raw of rawCandidates) {
         const good = isGoodTitle(raw);
         if (good) return good;
       }
-    }
+      return '';
+    };
 
-    // 2. Check the active/selected item in the sidebar when Gemini omits href/jslog on the row.
-    const activeSidebarEls = queryAllDeep(
+    // 1. Exact ID match inside left-panel conversation links/rows (works whether sidebar is open or collapsed).
+    const idCandidates = queryAllDeep(
       document,
-      'conversations-list [aria-current="page"], conversations-list [aria-selected="true"], conversations-list .selected, .conversation.selected, [data-test-id="conversation"].selected'
+      `a[href*="${rawId}"], [jslog*="${rawId}"], [data-conversation-id*="${rawId}"], conversations-list a[href*="/app/"], [data-test-id="conversation"], .conversation`
     );
-    for (const el of activeSidebarEls) {
-      if (el.closest && el.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history')) continue;
-      const titleEl = el.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]') || el;
-      const good = isGoodTitle(extractCleanTitleText(titleEl));
-      if (good) return good;
+    for (const el of idCandidates) {
+      if (isExcludedSidebarNoise(el)) continue;
+      if (!elementHasThreadId(el, rawId)) continue;
+      const found = readRowTitle(el);
+      if (found) return found;
     }
 
-    // 3. Check the active conversation header title shown inside Gemini's top bar.
+    // 2. Active/selected conversation strictly inside conversations-list (never footer/profile).
+    const activeRows = queryAllDeep(
+      document,
+      'conversations-list [aria-current="page"], conversations-list [aria-selected="true"], conversations-list .selected, conversations-list .conversation.selected, [data-test-id="conversations-list"] .selected'
+    );
+    for (const el of activeRows) {
+      if (isExcludedSidebarNoise(el)) continue;
+      const found = readRowTitle(el);
+      if (found) return found;
+    }
+
+    // 3. Top conversation title bar inside chat-window header (strictly excluding footer/profile/messages).
     const headerTitleEls = queryAllDeep(
       document,
-      '[data-test-id="conversation-title"], top-bar-actions .conversation-title, chat-window .conversation-title'
+      'chat-window [data-test-id="conversation-title"], top-bar-actions [data-test-id="conversation-title"], top-bar-actions .conversation-title, .conversation-title-container .conversation-title'
     );
     for (const el of headerTitleEls) {
-      if (el.closest && el.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history')) continue;
+      if (el.closest?.('#projc-shield-host, infinite-scroller.chat-history, .chat-history, bard-sidenav-footer, [class*="profile"], [class*="account"]')) {
+        continue;
+      }
       const good = isGoodTitle(extractCleanTitleText(el));
       if (good) return good;
     }
 
-    // 4. Fallback to document.title if Gemini updated the browser tab title for this chat.
+    // 4. Browser tab title fallback when Gemini sets it to "<Chat Title> - Gemini".
     const docTitle = String(document.title || '')
       .replace(/\s*[-|–]\s*(Google\s+)?Gemini\s*$/i, '')
       .trim();
@@ -1067,6 +1093,7 @@
   }
 
   let titlePromoteTimer = null;
+  let titlePromoteAttempts = 0;
 
   async function maybePromoteChatTitleFromSidebar(threadId, turns) {
     const domUserCount = Array.isArray(turns)
@@ -1077,7 +1104,8 @@
 
     const sidebarTitle = getSidebarChatTitle(threadId);
     if (!sidebarTitle) {
-      if (currentChatLabel === 'Chat' && !titlePromoteTimer) {
+      if (titlePromoteAttempts < 5 && !titlePromoteTimer) {
+        titlePromoteAttempts += 1;
         titlePromoteTimer = setTimeout(() => {
           titlePromoteTimer = null;
           syncMemorySilently();
@@ -1085,9 +1113,15 @@
       }
       return false;
     }
+
+    titlePromoteAttempts = 0;
     if (sidebarTitle === currentChatLabel) return false;
 
     currentChatLabel = sidebarTitle;
+    if (lastActiveRealChat && lastActiveRealChat.id === threadId) {
+      lastActiveRealChat.title = sidebarTitle;
+    }
+    knownSidebarTitles.set(threadId, sidebarTitle);
     await safeSendMessage({
       type: 'UPDATE_CHAT_LABEL',
       threadId,
@@ -1341,6 +1375,9 @@
     hadTurnsInCurrentChat = false;
     restoredTurnsCache = [];
     capturedSubmittedPrompts = [];
+    titlePromoteAttempts = 0;
+    clearTimeout(titlePromoteTimer);
+    titlePromoteTimer = null;
     await ensureChatLabel(getThreadId());
 
     requestAnimationFrame(() => {
