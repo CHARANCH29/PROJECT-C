@@ -4,6 +4,7 @@ const DEFAULT_CONFIG = {
   schemaId: '',
   autoSanitize: false,
   showComparison: false,
+  fontStyle: 'modern',
 };
 
 async function getConfig() {
@@ -57,9 +58,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           schemaId: (message.config?.schemaId || '').trim(),
           autoSanitize: Boolean(message.config?.autoSanitize),
           showComparison: Boolean(message.config?.showComparison),
+          fontStyle: message.config?.fontStyle || config.fontStyle || 'modern',
         };
         await chrome.storage.local.set(next);
         sendResponse({ ok: true, config: next });
+        return;
+      }
+
+      if (message.type === 'SET_FONT_STYLE') {
+        const fontStyle = String(message.fontStyle || 'modern');
+        await chrome.storage.local.set({ fontStyle });
+        sendResponse({ ok: true, fontStyle });
         return;
       }
 
@@ -88,6 +97,23 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const result = await fetchJson(`${config.apiUrl}/v1/threads/${encodeURIComponent(message.threadId)}`, {
           headers,
         });
+        sendResponse({ ok: true, result });
+        return;
+      }
+
+      if (message.type === 'DELETE_THREAD') {
+        const headers = {};
+        if (config.apiKey) headers['x-api-key'] = config.apiKey;
+        const threadId = String(message.threadId || '');
+        const result = await fetchJson(`${config.apiUrl}/v1/threads/${encodeURIComponent(threadId)}`, {
+          method: 'DELETE',
+          headers,
+        });
+        const { chatLabels = {} } = await chrome.storage.local.get('chatLabels');
+        if (chatLabels[threadId]) {
+          delete chatLabels[threadId];
+          await chrome.storage.local.set({ chatLabels });
+        }
         sendResponse({ ok: true, result });
         return;
       }
@@ -147,7 +173,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           prompt: message.prompt || '',
           threadId: message.threadId || '',
           history: Array.isArray(message.history) ? message.history : [],
-          includeComparison: Boolean(message.includeComparison ?? config.showComparison),
+          includeComparison: Boolean(message.includeComparison ?? true),
         };
         if (config.schemaId) body.schemaId = config.schemaId;
 

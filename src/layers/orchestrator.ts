@@ -23,6 +23,25 @@ export const DEFAULT_JSON_RULESET: Record<string, unknown> = {
   },
 };
 
+export const SANITIZE_AUDIT_RULESET: Record<string, unknown> = {
+  type: 'object',
+  required: ['answer', 'key_points', 'original_accuracy', 'fixed_accuracy', 'changes_made'],
+  additionalProperties: false,
+  properties: {
+    answer: { type: 'string' },
+    key_points: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    original_accuracy: { type: 'number', minimum: 0, maximum: 100 },
+    fixed_accuracy: { type: 'number', minimum: 0, maximum: 100 },
+    changes_made: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+  },
+};
+
 /**
  * Layer 2 (Unified API Orchestrator + Schema Registry):
  * Resolves the active JSON ruleset with strict tenant isolation when schemaId is supplied.

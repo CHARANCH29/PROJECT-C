@@ -45,5 +45,8 @@ export interface OrchestrateResponse {
     normalModelOutput: string;
     rawModelOutput: string;
     sanitizedPayload: unknown;
+    originalAccuracy?: number;
+    fixedAccuracy?: number;
+    changesMade?: string[];
   };
 }

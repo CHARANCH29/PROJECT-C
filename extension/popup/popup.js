@@ -1,8 +1,7 @@
 const apiUrlEl = document.getElementById('apiUrl');
 const apiKeyEl = document.getElementById('apiKey');
 const schemaSelectEl = document.getElementById('schemaId');
-const autoSanitizeEl = document.getElementById('autoSanitize');
-const showComparisonEl = document.getElementById('showComparison');
+const fontStyleEl = document.getElementById('fontStyle');
 const loadSchemasBtn = document.getElementById('loadSchemasBtn');
 const saveBtn = document.getElementById('saveBtn');
 const statusEl = document.getElementById('status');
@@ -18,7 +17,7 @@ async function loadSchemas(apiUrl, apiKey, selectedId) {
     setStatus(res?.error || 'Failed to load schemas', true);
     return;
   }
-  schemaSelectEl.innerHTML = '<option value="">Default Gemini Response Schema</option>';
+  schemaSelectEl.innerHTML = '<option value="">Default Self-Healing Audit Schema</option>';
   for (const s of res.schemas) {
     const opt = document.createElement('option');
     opt.value = s.schema_id;
@@ -37,8 +36,7 @@ async function init() {
   const c = res.config;
   apiUrlEl.value = c.apiUrl;
   apiKeyEl.value = c.apiKey;
-  autoSanitizeEl.checked = c.autoSanitize;
-  showComparisonEl.checked = c.showComparison;
+  fontStyleEl.value = c.fontStyle || 'modern';
   if (c.apiKey) {
     await loadSchemas(c.apiUrl, c.apiKey, c.schemaId);
   }
@@ -55,8 +53,7 @@ saveBtn.addEventListener('click', async () => {
       apiUrl: apiUrlEl.value.trim(),
       apiKey: apiKeyEl.value.trim(),
       schemaId: schemaSelectEl.value,
-      autoSanitize: autoSanitizeEl.checked,
-      showComparison: showComparisonEl.checked,
+      fontStyle: fontStyleEl.value,
     },
   });
   if (res?.ok) {

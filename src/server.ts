@@ -3,7 +3,7 @@ import express from 'express';
 import { env } from './config/env';
 import { getPool, initDatabase, isDatabaseConnected } from './db/pool';
 import { executeFoundationEngine } from './layers/engine';
-import { buildDualPhasePrompt, DEFAULT_JSON_RULESET, resolveRuleset, RulesetError } from './layers/orchestrator';
+import { buildDualPhasePrompt, DEFAULT_JSON_RULESET, resolveRuleset, RulesetError, SANITIZE_AUDIT_RULESET } from './layers/orchestrator';
 import { sanitizeAndValidate, validateJsonSchemaDefinition } from './layers/sanitizer';
 import {
   AuthenticatedRequest,
@@ -204,6 +204,40 @@ export function createApp() {
     });
   });
 
+  app.delete('/v1/threads/:threadId', async (req, res) => {
+    const threadId = typeof req.params.threadId === 'string' ? req.params.threadId.trim() : '';
+    if (!threadId) {
+      res.status(400).json({ error: 'threadId is required' });
+      return;
+    }
+
+    const providedKey = extractBearerOrHeaderKey(req, 'x-api-key');
+    let authenticatedClientId: string | null = null;
+    if (providedKey) {
+      if (!isDatabaseConnected()) {
+        res.status(503).json({ error: 'Database not connected. Cannot validate client API key.' });
+        return;
+      }
+      const client = await resolveClientFromRequest(req);
+      if (!client) {
+        res.status(401).json({ error: 'Invalid client API key' });
+        return;
+      }
+      authenticatedClientId = client.clientId;
+    }
+
+    if (isDatabaseConnected()) {
+      const pool = getPool();
+      await pool?.query(
+        `DELETE FROM thread_registry
+         WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2`,
+        [threadId, authenticatedClientId]
+      );
+    }
+
+    res.json({ ok: true, deleted: true, threadId });
+  });
+
   app.post('/v1/threads/sync', async (req, res) => {
     const threadId = typeof req.body?.threadId === 'string' ? req.body.threadId.trim() : '';
     const rawTurns = Array.isArray(req.body?.turns) ? req.body.turns : [];
@@ -320,8 +354,11 @@ export function createApp() {
     }
 
     let ruleset: Record<string, unknown>;
+    const usingAuditDefault = !schemaId && !jsonRuleset;
     try {
-      ruleset = await resolveRuleset(schemaId, jsonRuleset, authenticatedClientId);
+      ruleset = usingAuditDefault
+        ? SANITIZE_AUDIT_RULESET
+        : await resolveRuleset(schemaId, jsonRuleset, authenticatedClientId);
     } catch (err) {
       if (err instanceof RulesetError) {
         res.status(err.statusCode).json({ error: err.message });
@@ -351,12 +388,22 @@ export function createApp() {
 
     try {
       if (!sanitized.recoverySuccess) {
-        const auditInstruction = [
-          'Audit the latest draft Gemini response below using the full conversation history and the user prompt.',
-          'Fix any factual, logical, or incomplete parts and write a thorough, clear, well-structured Markdown answer in "answer" that matches or exceeds Gemini quality (with concise bullets in "key_points").',
-          prompt ? `Latest User Prompt:\n${prompt}` : '',
-          `Original Gemini Response:\n${rawText}`,
-        ].filter(Boolean).join('\n\n');
+        const auditInstruction = usingAuditDefault
+          ? [
+              'Audit the latest draft Gemini response below using the full conversation history and the user prompt.',
+              '1. Write a thorough, clear, accurate Markdown answer in "answer" that fixes any errors, gaps, or unclear explanations (matching Gemini quality).',
+              '2. Provide 2-4 concise takeaways in "key_points".',
+              '3. Estimate "original_accuracy" (0-100) for the draft Gemini response and "fixed_accuracy" (0-100) for your audited answer.',
+              '4. List 1-4 concise items in "changes_made" explaining exactly what was fixed or improved.',
+              prompt ? `Latest User Prompt:\n${prompt}` : '',
+              `Original Gemini Response:\n${rawText}`,
+            ].filter(Boolean).join('\n\n')
+          : [
+              'Audit the latest draft Gemini response below using the full conversation history and the user prompt.',
+              'Fix any factual, logical, or incomplete parts and write a thorough, clear, well-structured answer matching the JSON Schema.',
+              prompt ? `Latest User Prompt:\n${prompt}` : '',
+              `Original Gemini Response:\n${rawText}`,
+            ].filter(Boolean).join('\n\n');
 
         const repairPrompt = buildDualPhasePrompt(
           auditInstruction,
@@ -449,10 +496,16 @@ export function createApp() {
       };
 
       if (includeComparison) {
+        const cleanObj = sanitized.cleanJson && typeof sanitized.cleanJson === 'object'
+          ? (sanitized.cleanJson as Record<string, unknown>)
+          : {};
         payload.comparison = {
           normalModelOutput: rawText,
           rawModelOutput: finalRawText,
           sanitizedPayload: sanitized.cleanJson,
+          originalAccuracy: typeof cleanObj.original_accuracy === 'number' ? cleanObj.original_accuracy : undefined,
+          fixedAccuracy: typeof cleanObj.fixed_accuracy === 'number' ? cleanObj.fixed_accuracy : undefined,
+          changesMade: Array.isArray(cleanObj.changes_made) ? cleanObj.changes_made.map(String) : undefined,
         };
       }
 

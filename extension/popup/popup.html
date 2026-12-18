@@ -2,14 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>PROJECT-C Schema Shield</title>
+  <title>Self Healing AI Prompt</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <main class="wrap">
     <header class="head">
-      <h1>PROJECT-C Shield</h1>
-      <p>Enforce schemas &amp; self-heal replies on gemini.google.com</p>
+      <img src="../icons/icon-48.png" alt="Self Healing AI Prompt logo" class="logo" />
+      <div>
+        <h1>Self Healing AI Prompt</h1>
+        <p>Background memory &amp; self-healed answers on Gemini</p>
+      </div>
     </header>
 
     <label class="field">
@@ -26,20 +29,21 @@
       <label class="field grow">
         <span>Active Schema</span>
         <select id="schemaId">
-          <option value="">Default Gemini Response Schema</option>
+          <option value="">Default Self-Healing Audit Schema</option>
         </select>
       </label>
       <button id="loadSchemasBtn" type="button" class="btn">Load</button>
     </div>
 
-    <label class="check">
-      <input id="autoSanitize" type="checkbox" />
-      <span>Auto-verify every reply (off = on-demand only)</span>
-    </label>
-
-    <label class="check">
-      <input id="showComparison" type="checkbox" />
-      <span>Show Normal vs. Fixed comparison</span>
+    <label class="field">
+      <span>Extension Content Font</span>
+      <select id="fontStyle">
+        <option value="modern">Modern Sans (Clean Default)</option>
+        <option value="editorial">Editorial Serif (Georgia)</option>
+        <option value="mono">Technical Mono (Code)</option>
+        <option value="geometric">Geometric Sans (Sleek)</option>
+        <option value="humanist">Humanist Sans (Warm)</option>
+      </select>
     </label>
 
     <div class="actions">
