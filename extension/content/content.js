@@ -825,6 +825,8 @@
   let currentChatLabel = 'Chat';
   let hadTurnsInCurrentChat = false;
   let restoredTurnsCache = [];
+  let capturedSubmittedPrompts = [];
+  let lastCaptureAt = 0;
   let knownSidebarIds = new Set();
   let knownSidebarOrder = [];
   let knownSidebarTitles = new Map();
@@ -1067,9 +1069,10 @@
   let titlePromoteTimer = null;
 
   async function maybePromoteChatTitleFromSidebar(threadId, turns) {
-    const userTurnCount = Array.isArray(turns)
+    const domUserCount = Array.isArray(turns)
       ? turns.filter((t) => t.role === 'user').length
       : 0;
+    const userTurnCount = Math.max(domUserCount, capturedSubmittedPrompts.length);
     if (userTurnCount < 3) return false;
 
     const sidebarTitle = getSidebarChatTitle(threadId);
@@ -1337,6 +1340,7 @@
     lastSyncedSignature = '';
     hadTurnsInCurrentChat = false;
     restoredTurnsCache = [];
+    capturedSubmittedPrompts = [];
     await ensureChatLabel(getThreadId());
 
     requestAnimationFrame(() => {
@@ -1449,10 +1453,10 @@
 
   function isValidMessageNode(el) {
     if (!el) return false;
-    if (el.closest && el.closest('#projc-shield-host, nav, aside, mat-sidenav, conversations-list, side-navigation-content, [class*="conversation-list"], [role="navigation"], [role="banner"], rich-textarea')) {
+    if (el.closest && el.closest('#projc-shield-host, nav, aside, mat-sidenav, conversations-list, side-navigation-content, [class*="conversation-list"], [role="navigation"], [role="banner"], .input-area, .input-area-container')) {
       return false;
     }
-    if (el.querySelector && el.querySelector('nav, aside, mat-sidenav, conversations-list, [role="navigation"], rich-textarea, [aria-label*="New chat"]')) {
+    if (el.querySelector && el.querySelector('nav, aside, mat-sidenav, conversations-list, [role="navigation"], .input-area, .input-area-container, [aria-label*="New chat"]')) {
       return false;
     }
     return true;
@@ -1471,19 +1475,22 @@
           chunks.push(node.nodeValue || '');
           return;
         }
-        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
         const el = node;
         const tag = (el.tagName || '').toUpperCase();
-        if (skipTags.has(tag)) return;
+        if (tag && skipTags.has(tag)) return;
         if (el.getAttribute?.('role') === 'button' || el.getAttribute?.('aria-hidden') === 'true') return;
         if (el.classList?.contains('response-footer') || el.classList?.contains('cdk-visually-hidden') || el.classList?.contains('visually-hidden') || el.classList?.contains('sr-only')) return;
         if (tag === 'BR') {
           chunks.push('\n');
           return;
         }
-        const isBlock = blockTags.has(tag);
+        const isBlock = tag && blockTags.has(tag);
         if (isBlock) chunks.push('\n');
         if (tag === 'LI') chunks.push('- ');
+        if (el.shadowRoot) {
+          walk(el.shadowRoot, depth + 1);
+        }
         const children = el.childNodes;
         if (children) {
           for (let i = 0; i < children.length; i++) {
@@ -1502,11 +1509,12 @@
 
   function extractUserPromptText(el) {
     if (!el) return '';
-    const queryNodes = queryAllDeep(el, '.query-text, user-query-content, .user-query-bubble-with-background').filter(
+    const queryNodes = queryAllDeep(el, '.query-text, .query-text-line, user-query-content, .user-query-bubble-with-background, [data-test-id*="query-text"]').filter(
       (n) => !n.querySelector?.('.query-text')
     );
     if (queryNodes.length) {
-      return queryNodes.map((n) => extractCleanNodeText(n)).filter(Boolean).join('\n').trim();
+      const text = queryNodes.map((n) => extractCleanNodeText(n)).filter(Boolean).join('\n').trim();
+      if (text) return text;
     }
     return extractCleanNodeText(el);
   }
@@ -1523,16 +1531,30 @@
   }
 
   function getUserElements(root = getChatRoot()) {
-    const selectors = ['user-query', '[data-message-author-role="user"]', '.user-query-container', '[data-test-id="user-query"]'];
+    const selectors = [
+      'user-query',
+      '[data-message-author-role="user"]',
+      '.user-query-container',
+      '[data-test-id="user-query"]',
+      '[data-test-id*="user-query"]',
+      'user-query-content',
+      '.user-query-bubble-with-background',
+      '.query-text',
+    ];
+    const matched = [];
     for (const sel of selectors) {
       const found = queryAllDeep(root, sel).filter((el) => {
         if (!isValidMessageNode(el)) return false;
         if (el.querySelector && el.querySelector('model-response, message-content')) return false;
         return extractUserPromptText(el).length > 0;
       });
-      if (found.length) return found;
+      for (const el of found) {
+        if (!matched.some((existing) => existing === el || existing.contains(el) || el.contains(existing))) {
+          matched.push(el);
+        }
+      }
     }
-    return [];
+    return matched;
   }
 
   function getModelElements(root = getChatRoot()) {
@@ -1584,7 +1606,9 @@
           if (mText) pairedTurns.push({ role: 'assistant', text: mText });
         }
       }
-      if (pairedTurns.length > 0) return pairedTurns;
+      if (pairedTurns.length > 0 && pairedTurns.some((t) => t.role === 'user')) {
+        return pairedTurns;
+      }
     }
 
     const userEls = getUserElements(chatRoot).map((el) => ({ role: 'user', el, text: extractUserPromptText(el) }));
@@ -1602,7 +1626,45 @@
       }
       turns.push({ role: item.role, text: item.text });
     }
+    if (!turns.some((t) => t.role === 'user') && capturedSubmittedPrompts.length > 0) {
+      const latestPrompt = capturedSubmittedPrompts[capturedSubmittedPrompts.length - 1];
+      if (turns.length > 0) {
+        return [
+          ...turns.slice(0, -1),
+          { role: 'user', text: latestPrompt },
+          turns[turns.length - 1],
+        ];
+      }
+      return [{ role: 'user', text: latestPrompt }];
+    }
     return turns;
+  }
+
+  function readActiveComposerPrompt() {
+    const editors = queryAllDeep(
+      document,
+      'rich-textarea [contenteditable="true"], .ql-editor[contenteditable="true"], textarea[aria-label*="prompt"], [role="textbox"][contenteditable="true"]'
+    );
+    for (const ed of editors) {
+      if (ed.closest && ed.closest('#projc-shield-host')) continue;
+      const text = ('value' in ed && typeof ed.value === 'string' ? ed.value : ed.innerText || ed.textContent || '').trim();
+      if (text) return text;
+    }
+    return '';
+  }
+
+  function captureComposerPrompt() {
+    const text = readActiveComposerPrompt();
+    if (!text) return;
+    const now = Date.now();
+    if (now - lastCaptureAt < 1200 && capturedSubmittedPrompts[capturedSubmittedPrompts.length - 1] === text) {
+      return;
+    }
+    lastCaptureAt = now;
+    capturedSubmittedPrompts.push(text);
+    if (capturedSubmittedPrompts.length > 40) {
+      capturedSubmittedPrompts.shift();
+    }
   }
 
   function isGeminiStreaming() {
@@ -1886,7 +1948,9 @@
       const userTurns = turns.filter((t) => t.role === 'user');
       const modelTurns = turns.filter((t) => t.role === 'assistant');
 
-      const promptText = userTurns.length ? userTurns[userTurns.length - 1].text : '';
+      const promptText = userTurns.length
+        ? userTurns[userTurns.length - 1].text
+        : (capturedSubmittedPrompts[capturedSubmittedPrompts.length - 1] || '');
       const rawText = (window.getSelection()?.toString() || '').trim()
         || (modelTurns.length ? modelTurns[modelTurns.length - 1].text : '')
         || getUnscrolledFallbackText();
@@ -1990,6 +2054,24 @@
 
     document.addEventListener('pointerdown', recordDeleteIntent, true);
     document.addEventListener('click', recordDeleteIntent, true);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        captureComposerPrompt();
+      }
+    }, true);
+
+    document.addEventListener('pointerdown', (e) => {
+      const path = e.composedPath ? e.composedPath() : [e.target];
+      for (const node of path) {
+        if (!node || node === document || node === window) break;
+        if (node === host) return;
+        if (node instanceof Element && node.matches?.('button[aria-label*="Send"], button.send-button, [data-test-id*="send"]')) {
+          captureComposerPrompt();
+          return;
+        }
+      }
+    }, true);
 
     activeObserver = new MutationObserver(() => {
       syncThemeWithChromeAndGemini();
