@@ -13,6 +13,8 @@ export function getPool(): Pool | null {
   if (!pool) {
     pool = new Pool({
       connectionString: env.databaseUrl,
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
       ssl: env.databaseUrl.includes('localhost') || env.databaseUrl.includes('127.0.0.1')
         ? false
         : { rejectUnauthorized: false },

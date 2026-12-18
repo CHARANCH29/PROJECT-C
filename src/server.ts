@@ -728,11 +728,17 @@ export function createApp() {
 }
 
 async function main() {
-  await initDatabase();
   const app = createApp();
-  app.listen(env.port, () => {
+  app.listen(env.port, '0.0.0.0', () => {
     console.log(`[project-c] middleware listening on port ${env.port}`);
   });
+
+  const connected = await initDatabase();
+  if (!connected && env.databaseUrl) {
+    setTimeout(() => {
+      initDatabase().catch(() => {});
+    }, 2500);
+  }
 }
 
 if (require.main === module) {
