@@ -82,6 +82,48 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
+      if (message.type === 'LOAD_THREAD') {
+        const headers = {};
+        if (config.apiKey) headers['x-api-key'] = config.apiKey;
+        const result = await fetchJson(`${config.apiUrl}/v1/threads/${encodeURIComponent(message.threadId)}`, {
+          headers,
+        });
+        sendResponse({ ok: true, result });
+        return;
+      }
+
+      if (message.type === 'GET_OR_CREATE_CHAT_LABEL') {
+        const { chatLabels = {}, chatCounter = 0 } = await chrome.storage.local.get(['chatLabels', 'chatCounter']);
+        const key = String(message.threadId || '');
+        if (!key) {
+          sendResponse({ ok: true, label: `Chat ${chatCounter + 1}` });
+          return;
+        }
+        if (chatLabels[key]) {
+          sendResponse({ ok: true, label: chatLabels[key] });
+          return;
+        }
+        const nextCount = chatCounter + 1;
+        const label = `Chat ${nextCount}`;
+        chatLabels[key] = label;
+        await chrome.storage.local.set({ chatLabels, chatCounter: nextCount });
+        sendResponse({ ok: true, label });
+        return;
+      }
+
+      if (message.type === 'PROMOTE_CHAT_LABEL') {
+        const { chatLabels = {} } = await chrome.storage.local.get('chatLabels');
+        const oldKey = String(message.oldThreadId || '');
+        const newKey = String(message.newThreadId || '');
+        if (oldKey && newKey && chatLabels[oldKey] && !chatLabels[newKey]) {
+          chatLabels[newKey] = chatLabels[oldKey];
+          delete chatLabels[oldKey];
+          await chrome.storage.local.set({ chatLabels });
+        }
+        sendResponse({ ok: true, label: chatLabels[newKey] || '' });
+        return;
+      }
+
       if (message.type === 'SYNC_THREAD') {
         const headers = { 'Content-Type': 'application/json' };
         if (config.apiKey) headers['x-api-key'] = config.apiKey;

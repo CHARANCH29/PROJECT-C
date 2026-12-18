@@ -154,6 +154,56 @@ export function createApp() {
     res.json({ schemas: result?.rows || [] });
   });
 
+  app.get('/v1/threads/:threadId', async (req, res) => {
+    const threadId = typeof req.params.threadId === 'string' ? req.params.threadId.trim() : '';
+    if (!threadId) {
+      res.status(400).json({ error: 'threadId is required' });
+      return;
+    }
+
+    const providedKey = extractBearerOrHeaderKey(req, 'x-api-key');
+    let authenticatedClientId: string | null = null;
+    if (providedKey) {
+      if (!isDatabaseConnected()) {
+        res.status(503).json({ error: 'Database not connected. Cannot validate client API key.' });
+        return;
+      }
+      const client = await resolveClientFromRequest(req);
+      if (!client) {
+        res.status(401).json({ error: 'Invalid client API key' });
+        return;
+      }
+      authenticatedClientId = client.clientId;
+    }
+
+    if (!isDatabaseConnected()) {
+      res.json({ ok: true, threadId, turns: [], turnCount: 0, persisted: false });
+      return;
+    }
+
+    const pool = getPool();
+    const rowRes = await pool?.query(
+      `SELECT last_clean_context, updated_at
+       FROM thread_registry
+       WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2
+       LIMIT 1`,
+      [threadId, authenticatedClientId]
+    );
+
+    const turns: ChatTurn[] = Array.isArray(rowRes?.rows[0]?.last_clean_context)
+      ? (rowRes.rows[0].last_clean_context as ChatTurn[])
+      : [];
+
+    res.json({
+      ok: true,
+      threadId,
+      turns,
+      turnCount: turns.length,
+      persisted: true,
+      updatedAt: rowRes?.rows[0]?.updated_at || null,
+    });
+  });
+
   app.post('/v1/threads/sync', async (req, res) => {
     const threadId = typeof req.body?.threadId === 'string' ? req.body.threadId.trim() : '';
     const rawTurns = Array.isArray(req.body?.turns) ? req.body.turns : [];

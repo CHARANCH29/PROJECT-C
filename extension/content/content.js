@@ -501,21 +501,53 @@
   let isProcessing = false;
   let fallbackThreadId = crypto.randomUUID();
   let lastPathname = location.pathname;
+  let lastChatId = extractChatId(location.pathname);
+  let currentChatLabel = 'Chat 1';
   let hadTurnsInCurrentChat = false;
+  let restoredTurnsCache = [];
 
   document.documentElement.setAttribute('data-projc-open', '1');
 
-  function getThreadId() {
-    const match = location.pathname.match(/\/app\/([a-zA-Z0-9_-]+)/);
-    return match?.[1] ? `gemini-${match[1]}` : fallbackThreadId;
+  function extractChatId(pathname) {
+    const match = (pathname || '').match(/\/app\/([a-zA-Z0-9_-]+)/);
+    return match?.[1] ? `gemini-${match[1]}` : '';
   }
 
-  function resetForNewChat() {
-    fallbackThreadId = crypto.randomUUID();
+  function getThreadId() {
+    return extractChatId(location.pathname) || fallbackThreadId;
+  }
+
+  async function ensureChatLabel(threadId) {
+    const res = await chrome.runtime.sendMessage({ type: 'GET_OR_CREATE_CHAT_LABEL', threadId });
+    if (res?.ok && res.label) {
+      currentChatLabel = res.label;
+    }
+    return currentChatLabel;
+  }
+
+  async function restoreThreadFromBackend(threadId) {
+    const res = await chrome.runtime.sendMessage({ type: 'LOAD_THREAD', threadId });
+    if (res?.ok && Array.isArray(res.result?.turns) && res.result.turns.length > 0) {
+      restoredTurnsCache = res.result.turns;
+      hadTurnsInCurrentChat = true;
+      setSyncProgress(100, `${currentChatLabel} restored (${res.result.turns.length} turns · Input → Output)`, false);
+      setStatus(`Restored ${currentChatLabel} memory (${res.result.turns.length} turns).`, 'ok');
+      return res.result.turns;
+    }
+    restoredTurnsCache = [];
+    return [];
+  }
+
+  async function resetForNewChat(isExistingChat = false) {
+    const activeId = extractChatId(location.pathname);
+    if (!activeId) {
+      fallbackThreadId = crypto.randomUUID();
+    }
     lastSyncedSignature = '';
     hadTurnsInCurrentChat = false;
-    setSyncProgress(0, 'New chat · Waiting for prompt...', false);
-    setStatus('Started from 0%. Send a prompt in Gemini to sync memory.');
+    restoredTurnsCache = [];
+    await ensureChatLabel(getThreadId());
+
     requestAnimationFrame(() => {
       loadingCard.classList.add('hidden');
       resultsContainer.classList.add('hidden');
@@ -526,19 +558,42 @@
       compareOriginal.textContent = '';
       compareFixed.textContent = '';
     });
+
+    if (isExistingChat && activeId) {
+      setSyncProgress(45, `Loading ${currentChatLabel} memory...`, true);
+      const restored = await restoreThreadFromBackend(activeId);
+      if (restored.length === 0) {
+        setSyncProgress(0, `${currentChatLabel} · 0% stored`, false);
+        setStatus(`Switched to ${currentChatLabel}.`);
+      }
+      return;
+    }
+
+    setSyncProgress(0, `${currentChatLabel} · New chat (0%)`, false);
+    setStatus(`${currentChatLabel} started from 0%. Send a prompt to sync.`);
   }
 
-  function checkChatChange(turns) {
-    if (location.pathname !== lastPathname) {
-      lastPathname = location.pathname;
-      resetForNewChat();
-      return true;
+  async function handleRouteTransition() {
+    if (location.pathname === lastPathname) return false;
+    const prevId = lastChatId;
+    const nextId = extractChatId(location.pathname);
+    lastPathname = location.pathname;
+    lastChatId = nextId;
+
+    // Gemini assigns /app/<id> via pushState right after the first prompt on /app: keep same session!
+    if (!prevId && nextId) {
+      const res = await chrome.runtime.sendMessage({
+        type: 'PROMOTE_CHAT_LABEL',
+        oldThreadId: fallbackThreadId,
+        newThreadId: nextId,
+      });
+      if (res?.ok && res.label) currentChatLabel = res.label;
+      lastSyncedSignature = '';
+      return false;
     }
-    if (hadTurnsInCurrentChat && Array.isArray(turns) && turns.length === 0) {
-      resetForNewChat();
-      return true;
-    }
-    return false;
+
+    await resetForNewChat(Boolean(nextId));
+    return true;
   }
 
   function setStatus(text, tone = 'neutral') {
@@ -575,12 +630,19 @@
     return results;
   }
 
+  function getChatRoot() {
+    return (
+      queryAllDeep(document, 'infinite-scroller.chat-history, .chat-history, main, [role="main"], chat-window')[0] ||
+      document.body
+    );
+  }
+
   function isValidMessageNode(el) {
     if (!el) return false;
-    if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], [role="banner"], rich-textarea')) {
+    if (el.closest && el.closest('#projc-shield-host, nav, aside, mat-sidenav, conversations-list, side-navigation-content, [class*="conversation-list"], [role="navigation"], [role="banner"], rich-textarea')) {
       return false;
     }
-    if (el.querySelector && el.querySelector('nav, aside, [role="navigation"], rich-textarea, [aria-label*="New chat"]')) {
+    if (el.querySelector && el.querySelector('nav, aside, mat-sidenav, conversations-list, [role="navigation"], rich-textarea, [aria-label*="New chat"]')) {
       return false;
     }
     return true;
@@ -605,8 +667,8 @@
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       const el = node;
       if (skipTags.has(el.tagName)) return;
-      if (el.getAttribute?.('role') === 'button') return;
-      if (el.classList?.contains('response-footer')) return;
+      if (el.getAttribute?.('role') === 'button' || el.getAttribute?.('aria-hidden') === 'true') return;
+      if (el.classList?.contains('response-footer') || el.classList?.contains('cdk-visually-hidden') || el.classList?.contains('visually-hidden') || el.classList?.contains('sr-only')) return;
       if (el.tagName === 'BR') {
         chunks.push('\n');
         return;
@@ -624,33 +686,57 @@
     return chunks.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  function getUserElements() {
-    const groups = [
-      'user-query .query-text, user-query .user-query-bubble-with-background, user-query',
-      '[class*="user-query"], [class*="query-text"], [data-message-author-role="user"]',
+  function extractUserPromptText(el) {
+    if (!el) return '';
+    const queryNodes = queryAllDeep(el, '.query-text, user-query-content, .user-query-bubble-with-background').filter(
+      (n) => !n.querySelector?.('.query-text')
+    );
+    if (queryNodes.length) {
+      return queryNodes.map((n) => extractCleanNodeText(n)).filter(Boolean).join('\n').trim();
+    }
+    return extractCleanNodeText(el);
+  }
+
+  function extractModelResponseText(el) {
+    if (!el) return '';
+    const contentNodes = queryAllDeep(el, 'message-content, .model-response-text').filter(
+      (n) => !n.closest?.('model-thoughts')
+    );
+    if (contentNodes.length) {
+      return contentNodes.map((n) => extractCleanNodeText(n)).filter(Boolean).join('\n\n').trim();
+    }
+    return extractCleanNodeText(el);
+  }
+
+  function getUserElements(root = getChatRoot()) {
+    const selectors = [
+      'user-query',
+      '[data-message-author-role="user"]',
+      '.user-query-container',
+      '[data-test-id="user-query"]',
     ];
-    for (const sel of groups) {
-      const found = queryAllDeep(document, sel).filter((el) => {
+    for (const sel of selectors) {
+      const found = queryAllDeep(root, sel).filter((el) => {
         if (!isValidMessageNode(el)) return false;
         if (el.querySelector && el.querySelector('model-response, message-content')) return false;
-        return extractCleanNodeText(el).length > 0;
+        return extractUserPromptText(el).length > 0;
       });
       if (found.length) return found;
     }
     return [];
   }
 
-  function getModelElements() {
-    const groups = [
-      'model-response message-content .markdown, model-response .model-response-text, message-content .markdown-main-panel, message-content .markdown, .model-response-text, [class*="model-response-text"]',
-      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content',
+  function getModelElements(root = getChatRoot()) {
+    const selectors = [
       'model-response',
+      '[data-message-author-role="model"]',
+      'message-content',
     ];
-    for (const sel of groups) {
-      const found = queryAllDeep(document, sel).filter((el) => {
+    for (const sel of selectors) {
+      const found = queryAllDeep(root, sel).filter((el) => {
         if (!isValidMessageNode(el)) return false;
         if (el.closest && el.closest('user-query')) return false;
-        return extractCleanNodeText(el).length > 0;
+        return extractModelResponseText(el).length > 0;
       });
       if (found.length) return found;
     }
@@ -658,8 +744,8 @@
   }
 
   function getUnscrolledFallbackText() {
-    const main = queryAllDeep(document, 'main, [role="main"], chat-window, infinite-scroller')[0] || document.body;
-    const userEls = getUserElements();
+    const main = getChatRoot();
+    const userEls = getUserElements(main);
     const lastPromptEl = userEls.length ? userEls[userEls.length - 1] : null;
     const blocks = queryAllDeep(main, 'p, li, pre, h1, h2, h3, blockquote').filter((el) => {
       if (!isValidMessageNode(el)) return false;
@@ -671,7 +757,7 @@
     });
     if (!blocks.length) return '';
     const lastBlock = blocks[blocks.length - 1];
-    const turnContainer = lastBlock.closest?.('model-response, message-content, [class*="response"], [class*="turn"], article, section') || main;
+    const turnContainer = lastBlock.closest?.('model-response, message-content, .conversation-container, article, section') || main;
     return blocks
       .filter((b) => turnContainer.contains(b))
       .map((b) => extractCleanNodeText(b))
@@ -681,12 +767,32 @@
   }
 
   /**
-   * Captures ALL conversation turns from top to bottom (including unscrolled/offscreen DOM),
-   * pairing user input first followed by Gemini output.
+   * Captures ALL conversation turns from top to bottom inside the active chat feed,
+   * pairing each prompt with its exact response container.
    */
   function extractConversationTurns() {
-    const userEls = getUserElements().map((el) => ({ role: 'user', el }));
-    const modelEls = getModelElements().map((el) => ({ role: 'assistant', el }));
+    const chatRoot = getChatRoot();
+    const containers = queryAllDeep(chatRoot, '.conversation-container').filter((c) => isValidMessageNode(c));
+
+    if (containers.length > 0) {
+      const pairedTurns = [];
+      for (const container of containers) {
+        const userEl = getUserElements(container)[0];
+        const modelEl = getModelElements(container)[0];
+        if (userEl) {
+          const uText = extractUserPromptText(userEl);
+          if (uText) pairedTurns.push({ role: 'user', text: uText });
+        }
+        if (modelEl) {
+          const mText = extractModelResponseText(modelEl);
+          if (mText) pairedTurns.push({ role: 'assistant', text: mText });
+        }
+      }
+      if (pairedTurns.length > 0) return pairedTurns;
+    }
+
+    const userEls = getUserElements(chatRoot).map((el) => ({ role: 'user', el, text: extractUserPromptText(el) }));
+    const modelEls = getModelElements(chatRoot).map((el) => ({ role: 'assistant', el, text: extractModelResponseText(el) }));
     const combined = [...userEls, ...modelEls].sort((a, b) => {
       if (a.el === b.el) return 0;
       return a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
@@ -694,40 +800,12 @@
 
     const turns = [];
     for (const item of combined) {
-      const text = extractCleanNodeText(item.el);
-      if (!text) continue;
-      if (turns.length && turns[turns.length - 1].role === item.role && turns[turns.length - 1].text === text) {
+      if (!item.text) continue;
+      if (turns.length && turns[turns.length - 1].role === item.role && turns[turns.length - 1].text === item.text) {
         continue;
       }
-      turns.push({ role: item.role, text });
+      turns.push({ role: item.role, text: item.text });
     }
-
-    // Fallback if Gemini hides turns inside conversation-container or custom elements.
-    if (turns.length === 0) {
-      const main = queryAllDeep(document, 'main, [role="main"], chat-window, infinite-scroller')[0];
-      if (main) {
-        const blocks = queryAllDeep(main, 'p, pre, h1, h2, h3, blockquote').filter((el) => isValidMessageNode(el) && extractCleanNodeText(el).length > 0);
-        const mainRect = main.getBoundingClientRect();
-        let currentRole = null;
-        let currentText = [];
-        for (const b of blocks) {
-          const rect = b.getBoundingClientRect();
-          const role = rect.left > mainRect.left + mainRect.width * 0.28 ? 'user' : 'assistant';
-          const txt = extractCleanNodeText(b);
-          if (!txt) continue;
-          if (currentRole && currentRole !== role && currentText.length) {
-            turns.push({ role: currentRole, text: currentText.join('\n\n') });
-            currentText = [];
-          }
-          currentRole = role;
-          currentText.push(txt);
-        }
-        if (currentRole && currentText.length) {
-          turns.push({ role: currentRole, text: currentText.join('\n\n') });
-        }
-      }
-    }
-
     return turns;
   }
 
@@ -914,12 +992,29 @@
 
   async function syncMemorySilently() {
     if (isGeminiStreaming()) return null;
-    const turns = extractConversationTurns();
-    if (checkChatChange(turns)) {
-      if (!turns.length) return [];
+    await handleRouteTransition();
+    await ensureChatLabel(getThreadId());
+
+    const domTurns = extractConversationTurns();
+    if (hadTurnsInCurrentChat && domTurns.length === 0 && !extractChatId(location.pathname)) {
+      await resetForNewChat(false);
+      return [];
     }
+
+    // Merge with any restored turns from backend so scrolled-out history is never lost.
+    let turns = domTurns;
+    if (restoredTurnsCache.length > 0 && domTurns.length > 0) {
+      const firstDom = domTurns[0];
+      const idx = restoredTurnsCache.findIndex((t) => t.role === firstDom.role && t.text === firstDom.text);
+      if (idx > 0) {
+        turns = [...restoredTurnsCache.slice(0, idx), ...domTurns];
+      }
+    } else if (domTurns.length === 0 && restoredTurnsCache.length > 0) {
+      turns = restoredTurnsCache;
+    }
+
     if (!turns.length) {
-      setSyncProgress(0, 'Waiting for chat turns...', false);
+      setSyncProgress(0, `${currentChatLabel} · Waiting for chat turns...`, false);
       return [];
     }
     hadTurnsInCurrentChat = true;
@@ -927,9 +1022,9 @@
     const signature = `${getThreadId()}::${turns.length}::${turns[turns.length - 1].text.slice(0, 80)}`;
     if (signature === lastSyncedSignature) return turns;
 
-    setSyncProgress(35, `Capturing ${turns.length} turn(s) (Input → Output)...`, true);
+    setSyncProgress(35, `${currentChatLabel} · Capturing ${turns.length} turn(s) (Input → Output)...`, true);
     await new Promise((r) => setTimeout(r, 140));
-    setSyncProgress(72, 'Saving full chat to backend memory...', true);
+    setSyncProgress(72, `${currentChatLabel} · Saving to backend memory...`, true);
 
     const res = await chrome.runtime.sendMessage({
       type: 'SYNC_THREAD',
@@ -939,9 +1034,10 @@
 
     if (res?.ok) {
       lastSyncedSignature = signature;
-      setSyncProgress(100, `Stored complete chat (${turns.length} turns · Input → Output)`, false);
+      restoredTurnsCache = turns;
+      setSyncProgress(100, `${currentChatLabel} · Stored complete chat (${turns.length} turns)`, false);
     } else {
-      setSyncProgress(0, 'Sync paused — retrying on next update', false);
+      setSyncProgress(0, `${currentChatLabel} · Sync paused — retrying`, false);
     }
     return turns;
   }
@@ -1034,26 +1130,28 @@
   });
 
   async function initObserver() {
+    await ensureChatLabel(getThreadId());
+    const activeId = extractChatId(location.pathname);
+    if (activeId) {
+      await restoreThreadFromBackend(activeId);
+    }
+
     const observer = new MutationObserver(() => {
       if (location.pathname !== lastPathname) {
-        lastPathname = location.pathname;
-        resetForNewChat();
+        handleRouteTransition();
       }
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
         syncMemorySilently();
-      }, 1300);
+      }, 1100);
     });
 
     window.addEventListener('popstate', () => {
-      if (location.pathname !== lastPathname) {
-        lastPathname = location.pathname;
-        resetForNewChat();
-      }
+      handleRouteTransition();
     });
 
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    setTimeout(() => syncMemorySilently(), 1000);
+    setTimeout(() => syncMemorySilently(), 900);
   }
 
   initObserver();
