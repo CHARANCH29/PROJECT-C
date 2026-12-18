@@ -110,8 +110,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           headers,
         });
         const { chatLabels = {} } = await chrome.storage.local.get('chatLabels');
+        let changed = false;
         if (chatLabels[threadId]) {
           delete chatLabels[threadId];
+          changed = true;
+        }
+        const matchTitle = String(message.title || '').trim().toLowerCase();
+        if (matchTitle) {
+          for (const [k, v] of Object.entries(chatLabels)) {
+            if (String(v || '').trim().toLowerCase() === matchTitle) {
+              delete chatLabels[k];
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
           await chrome.storage.local.set({ chatLabels });
         }
         sendResponse({ ok: true, result });
@@ -161,6 +174,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         } else {
           sendResponse({ ok: false, error: 'Missing threadId or title' });
         }
+        return;
+      }
+
+      if (message.type === 'RESOLVE_THREAD_BY_TITLE') {
+        const { chatLabels = {} } = await chrome.storage.local.get('chatLabels');
+        const target = String(message.title || '').trim().toLowerCase();
+        let matchedId = '';
+        if (target) {
+          for (const [id, label] of Object.entries(chatLabels)) {
+            if (String(label || '').trim().toLowerCase() === target) {
+              matchedId = id;
+              break;
+            }
+          }
+        }
+        sendResponse({ ok: true, threadId: matchedId });
         return;
       }
 

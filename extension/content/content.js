@@ -551,8 +551,7 @@
 
       <div class="control-deck">
         <div class="alarm-banner hidden" id="deleteAlarm" role="alert">
-          <span id="alarmText">Chat deleted in Gemini. Erasing memory in 5s...</span>
-          <button type="button" class="btn btn-keep" id="keepBtn">Keep</button>
+          <span id="alarmText">Deleted chat detected · Erasing background data in 3s...</span>
         </div>
         <div class="sync-card">
           <div class="sync-top">
@@ -672,7 +671,6 @@
   const fontSelect = shadow.getElementById('fontSelect');
   const deleteAlarm = shadow.getElementById('deleteAlarm');
   const alarmText = shadow.getElementById('alarmText');
-  const keepBtn = shadow.getElementById('keepBtn');
   const syncLabel = shadow.getElementById('syncLabel');
   const syncPct = shadow.getElementById('syncPct');
   const progressFill = shadow.getElementById('progressFill');
@@ -707,8 +705,12 @@
   let restoredTurnsCache = [];
   let knownSidebarIds = new Set();
   let knownSidebarOrder = [];
-  const keptDeletedIds = new Set();
+  let knownSidebarTitles = new Map();
+  let lastDeleteMenuAt = 0;
   let lastDeleteIntentAt = 0;
+  let pendingMenuTarget = null;
+  let lastActiveRealChat = null;
+  let deleteCheckLock = false;
   let routeTransitionQueue = Promise.resolve();
   let pendingDeleteTimer = null;
   let pendingDeleteTarget = null;
@@ -792,22 +794,59 @@
     return extractChatId(location.pathname) || fallbackThreadId;
   }
 
-  function getVisibleSidebarChatList() {
-    const links = queryAllDeep(document, 'a[href*="/app/"]');
-    const ordered = [];
-    const seen = new Set();
-    for (const a of links) {
-      if (a.closest && a.closest('#projc-shield-host, main, [role="main"]')) continue;
-      const rect = a.getBoundingClientRect?.();
-      if (!rect || rect.width <= 0 || rect.height <= 0) continue;
-      const href = a.getAttribute?.('href') || '';
-      const id = extractChatId(href);
-      if (id && !seen.has(id)) {
-        seen.add(id);
-        ordered.push(id);
+  function extractConversationRowInfo(rowEl) {
+    if (!rowEl) return null;
+    if (rowEl.closest && rowEl.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history, user-query, model-response, chat-window')) {
+      return null;
+    }
+    const rect = rowEl.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+
+    const anchor = rowEl.matches?.('a[href*="/app/"]') ? rowEl : rowEl.querySelector?.('a[href*="/app/"]');
+    let id = anchor ? extractChatId(anchor.getAttribute?.('href') || '') : '';
+
+    if (!id) {
+      let cur = rowEl;
+      for (let i = 0; i < 4 && cur; i++) {
+        const jslog = cur.getAttribute?.('jslog') || cur.getAttribute?.('data-conversation-id') || cur.id || '';
+        const match = jslog.match(/\bc_([a-zA-Z0-9_-]{6,})\b/);
+        if (match?.[1]) {
+          id = `gemini-${match[1]}`;
+          break;
+        }
+        cur = cur.parentElement;
       }
     }
+
+    const titleEl = rowEl.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]') || rowEl;
+    const title = extractCleanTitleText(titleEl);
+    if (!id && !title) return null;
+    return { id, title };
+  }
+
+  function getVisibleSidebarChats() {
+    const els = queryAllDeep(
+      document,
+      'a[href*="/app/"], [data-test-id="conversation"], .conversation, conversations-list [role="listitem"], conversations-list [role="button"]'
+    );
+    const ordered = [];
+    const seenKeys = new Set();
+    const genericTitles = new Set(['new chat', 'gemini', 'chats', 'recent', 'notebooks', 'gems', 'my stuff']);
+
+    for (const el of els) {
+      const info = extractConversationRowInfo(el);
+      if (!info) continue;
+      if (info.title && genericTitles.has(info.title.toLowerCase()) && !info.id) continue;
+      const dedupeKey = info.id || `title:${info.title.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      ordered.push(info);
+    }
     return ordered;
+  }
+
+  function getVisibleSidebarChatList() {
+    return getVisibleSidebarChats().map((item) => item.id).filter(Boolean);
   }
 
   function getSidebarChatIds() {
@@ -828,6 +867,9 @@
 
   function getSidebarChatTitle(threadId) {
     if (!threadId || !String(threadId).startsWith('gemini-')) return '';
+    const fromVisible = getVisibleSidebarChats().find((entry) => entry.id === threadId);
+    if (fromVisible?.title) return fromVisible.title;
+
     const links = queryAllDeep(document, 'a[href*="/app/"]');
     const genericTitles = new Set(['new chat', 'gemini', 'chats', 'recent', 'notebooks', 'gems']);
 
@@ -871,73 +913,156 @@
     return true;
   }
 
-  function cancelPendingDeletion(keptByUser = true) {
+  function cancelPendingDeletion() {
     if (pendingDeleteTimer) {
       clearInterval(pendingDeleteTimer);
       pendingDeleteTimer = null;
-    }
-    if (keptByUser && pendingDeleteTarget) {
-      keptDeletedIds.add(pendingDeleteTarget);
-      setStatus('Kept chat history safely in backend memory.', 'ok');
     }
     pendingDeleteTarget = null;
     deleteAlarm.classList.add('hidden');
   }
 
-  function startDeleteAlarm(threadId) {
-    if (!threadId || keptDeletedIds.has(threadId) || pendingDeleteTarget === threadId) return;
-    cancelPendingDeletion(false);
+  function startDeleteAlarm(threadId, labelHint = '') {
+    if (!threadId || pendingDeleteTarget === threadId) return;
+    cancelPendingDeletion();
     pendingDeleteTarget = threadId;
-    let remaining = 5;
-    alarmText.textContent = `Chat deleted in Gemini · Erasing memory in ${remaining}s...`;
+    const displayLabel = (labelHint || knownSidebarTitles.get(threadId) || '').trim();
+    const labelSuffix = displayLabel ? ` "${displayLabel}"` : '';
+
+    if (drawer.classList.contains('hidden')) {
+      openFab.classList.add('hidden');
+      drawer.classList.remove('hidden');
+      document.documentElement.setAttribute('data-projc-open', '1');
+    }
+
+    let remaining = 3;
+    alarmText.textContent = `Deleting${labelSuffix} data in background in ${remaining}s...`;
     deleteAlarm.classList.remove('hidden');
     playAlertTone();
 
     pendingDeleteTimer = setInterval(async () => {
       remaining -= 1;
       if (remaining > 0) {
-        alarmText.textContent = `Chat deleted in Gemini · Erasing memory in ${remaining}s...`;
+        alarmText.textContent = `Deleting${labelSuffix} data in background in ${remaining}s...`;
         return;
       }
       const target = pendingDeleteTarget;
-      cancelPendingDeletion(false);
+      cancelPendingDeletion();
       if (target) {
-        const res = await safeSendMessage({ type: 'DELETE_THREAD', threadId: target });
+        const res = await safeSendMessage({ type: 'DELETE_THREAD', threadId: target, title: displayLabel });
+        if (target === getThreadId() || (lastActiveRealChat && target === lastActiveRealChat.id)) {
+          restoredTurnsCache = [];
+          lastSyncedSignature = '';
+          hadTurnsInCurrentChat = false;
+          if (!extractChatId(location.pathname)) {
+            setSyncProgress(0, `${currentChatLabel} · New chat (0%)`, false);
+          }
+        }
         if (res?.ok) {
-          setStatus('Erased deleted Gemini chat from backend memory.', 'ok');
+          setStatus(`Erased all backend & extension data for${labelSuffix || ' deleted chat'}.`, 'ok');
+        } else {
+          setStatus(res?.error || 'Failed to erase deleted chat data.', 'err');
         }
       }
     }, 1000);
   }
 
-  function checkDeletedChats() {
-    const sidebarList = getVisibleSidebarChatList();
-    if (sidebarList.length === 0) return;
+  function scheduleDeleteChecks() {
+    [250, 700, 1400, 2600].forEach((delay) => {
+      setTimeout(() => {
+        checkDeletedChats();
+      }, delay);
+    });
+  }
 
-    const sidebarIds = new Set(sidebarList);
-    const activeId = extractChatId(location.pathname);
-    const hasRecentDeleteIntent = Date.now() - lastDeleteIntentAt < 20000;
+  async function checkDeletedChats() {
+    if (deleteCheckLock) return;
+    deleteCheckLock = true;
+    try {
+      const now = Date.now();
+      const hasRecentConfirm = now - lastDeleteIntentAt < 20000;
+      const hasRecentMenu = now - lastDeleteMenuAt < 20000;
+      const hasDeleteIntent = hasRecentConfirm || hasRecentMenu;
 
-    if (knownSidebarIds.size > 0) {
-      const missingIds = [...knownSidebarIds].filter((id) => !sidebarIds.has(id) && id !== activeId);
-      if (missingIds.length > 0 && hasRecentDeleteIntent && missingIds.length <= 2) {
-        const tailIndex = knownSidebarOrder.length - 1;
-        const addedCount = sidebarList.filter((id) => !knownSidebarIds.has(id)).length;
-        for (const missingId of missingIds) {
-          const wasTailEvicted =
-            addedCount > 0 &&
-            sidebarList.length >= knownSidebarOrder.length &&
-            knownSidebarOrder.indexOf(missingId) === tailIndex;
-          if (!wasTailEvicted) {
-            knownSidebarIds.delete(missingId);
-            startDeleteAlarm(missingId);
+      const entries = getVisibleSidebarChats();
+      const sidebarList = entries.map((e) => e.id).filter(Boolean);
+      const sidebarIds = new Set(sidebarList);
+      const sidebarTitlesLower = new Set(entries.map((e) => (e.title || '').toLowerCase()).filter(Boolean));
+      const activeId = extractChatId(location.pathname);
+
+      if (entries.length === 0 && !hasDeleteIntent) {
+        return;
+      }
+
+      if (hasDeleteIntent) {
+        let deletedId = '';
+        let deletedTitle = '';
+
+        if (knownSidebarIds.size > 0) {
+          const missingIds = [...knownSidebarIds].filter((id) => !sidebarIds.has(id));
+          if (missingIds.length > 0 && missingIds.length <= 3) {
+            const tailIndex = knownSidebarOrder.length - 1;
+            const addedCount = sidebarList.filter((id) => !knownSidebarIds.has(id)).length;
+            for (const candidateId of missingIds) {
+              const wasTailEvicted =
+                addedCount > 0 &&
+                sidebarList.length >= knownSidebarOrder.length &&
+                knownSidebarOrder.indexOf(candidateId) === tailIndex;
+              if (!wasTailEvicted) {
+                deletedId = candidateId;
+                deletedTitle = knownSidebarTitles.get(candidateId) || '';
+                break;
+              }
+            }
+          }
+        }
+
+        if (!deletedId && pendingMenuTarget && now - pendingMenuTarget.at < 25000) {
+          const targetGoneById = pendingMenuTarget.id && !sidebarIds.has(pendingMenuTarget.id);
+          const targetGoneByTitle =
+            pendingMenuTarget.title && !sidebarTitlesLower.has(pendingMenuTarget.title.toLowerCase());
+          if (targetGoneById) {
+            deletedId = pendingMenuTarget.id;
+            deletedTitle = pendingMenuTarget.title || '';
+          } else if (targetGoneByTitle && pendingMenuTarget.title) {
+            const resolved = await safeSendMessage({
+              type: 'RESOLVE_THREAD_BY_TITLE',
+              title: pendingMenuTarget.title,
+            });
+            deletedId = resolved?.threadId || '';
+            deletedTitle = pendingMenuTarget.title;
+            if (!deletedId && lastActiveRealChat?.title?.toLowerCase() === pendingMenuTarget.title.toLowerCase()) {
+              deletedId = lastActiveRealChat.id;
+            }
+          }
+        }
+
+        if (!deletedId && lastActiveRealChat?.id && lastActiveRealChat.id !== activeId && !sidebarIds.has(lastActiveRealChat.id)) {
+          deletedId = lastActiveRealChat.id;
+          deletedTitle = lastActiveRealChat.title || '';
+        }
+
+        if (deletedId) {
+          lastDeleteIntentAt = 0;
+          lastDeleteMenuAt = 0;
+          pendingMenuTarget = null;
+          knownSidebarIds.delete(deletedId);
+          startDeleteAlarm(deletedId, deletedTitle);
+        }
+      }
+
+      if (entries.length > 0) {
+        knownSidebarIds = sidebarIds;
+        knownSidebarOrder = sidebarList;
+        for (const e of entries) {
+          if (e.id && e.title) {
+            knownSidebarTitles.set(e.id, e.title);
           }
         }
       }
+    } finally {
+      deleteCheckLock = false;
     }
-
-    knownSidebarIds = sidebarIds;
-    knownSidebarOrder = sidebarList;
   }
 
   function recordDeleteIntent(event) {
@@ -947,12 +1072,20 @@
       if (node === host || node.id === 'projc-shield-host') return;
       if (!(node instanceof Element)) continue;
 
+      const row = node.closest?.('[data-test-id="conversation"], .conversation, conversations-list [role="listitem"], a[href*="/app/"]');
+      if (row && !row.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history, chat-window')) {
+        const info = extractConversationRowInfo(row);
+        if (info && (info.id || info.title)) {
+          pendingMenuTarget = { id: info.id || '', title: info.title || '', at: Date.now() };
+        }
+      }
+
       const btn = node.matches('button, [role="menuitem"], [role="button"], a')
         ? node
         : node.closest?.('button, [role="menuitem"], [role="button"]');
       if (!btn) continue;
 
-      if (btn.closest('main, [role="main"]') && !btn.closest('[role="dialog"], mat-dialog-container, .cdk-overlay-container')) {
+      if (btn.closest('#projc-shield-host, infinite-scroller.chat-history, .chat-history, rich-textarea, user-query, model-response')) {
         return;
       }
 
@@ -965,14 +1098,26 @@
         iconText,
       ].join(' ').trim();
 
-      const inDialog = Boolean(btn.closest('[role="dialog"], mat-dialog-container'));
-      const isCancel = /\b(cancel|close|dismiss|keep)\b/i.test(combined);
+      const inDialog = Boolean(btn.closest('[role="dialog"], [role="alertdialog"], mat-dialog-container, mat-mdc-dialog-container, .mdc-dialog'));
+      const inMenu = Boolean(btn.closest('[role="menu"], mat-menu, .mat-mdc-menu-panel, .cdk-overlay-pane'));
+      const isCancel = /\b(cancel|close|dismiss|keep|no)\b/i.test(combined);
       const isDelete = /\b(delete|remove|trash|erase|discard)\b/i.test(combined);
 
-      if (isDelete || (inDialog && !isCancel && combined.length > 0)) {
+      if (inDialog && isCancel) {
+        lastDeleteMenuAt = 0;
+        lastDeleteIntentAt = 0;
+        return;
+      }
+
+      if (inDialog && !isCancel && combined.length > 0) {
         lastDeleteIntentAt = Date.now();
-        setTimeout(() => checkDeletedChats(), 650);
-        setTimeout(() => checkDeletedChats(), 1600);
+        scheduleDeleteChecks();
+        return;
+      }
+
+      if (isDelete && (inMenu || !btn.closest('rich-textarea'))) {
+        lastDeleteMenuAt = Date.now();
+        scheduleDeleteChecks();
         return;
       }
     }
@@ -982,6 +1127,10 @@
     const res = await safeSendMessage({ type: 'GET_OR_CREATE_CHAT_LABEL', threadId });
     if (res?.ok && res.label) {
       currentChatLabel = res.label;
+    }
+    const realId = extractChatId(location.pathname);
+    if (realId) {
+      lastActiveRealChat = { id: realId, title: currentChatLabel };
     }
     return currentChatLabel;
   }
@@ -1608,10 +1757,6 @@
       : 'Hide Comparison';
   });
 
-  keepBtn.addEventListener('click', () => {
-    cancelPendingDeletion(true);
-  });
-
   fontSelect.addEventListener('change', async () => {
     applyFontStyle(fontSelect.value);
     await safeSendMessage({ type: 'SET_FONT_STYLE', fontStyle: fontSelect.value });
@@ -1649,8 +1794,14 @@
     if (activeId) {
       await restoreThreadFromBackend(activeId);
     }
-    knownSidebarOrder = getVisibleSidebarChatList();
+    const initialEntries = getVisibleSidebarChats();
+    knownSidebarOrder = initialEntries.map((e) => e.id).filter(Boolean);
     knownSidebarIds = new Set(knownSidebarOrder);
+    for (const e of initialEntries) {
+      if (e.id && e.title) {
+        knownSidebarTitles.set(e.id, e.title);
+      }
+    }
 
     document.addEventListener('pointerdown', recordDeleteIntent, true);
     document.addEventListener('click', recordDeleteIntent, true);

@@ -25,7 +25,7 @@ export function createApp() {
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-admin-key, Authorization');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -230,6 +230,11 @@ export function createApp() {
       const pool = getPool();
       await pool?.query(
         `DELETE FROM thread_registry
+         WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2`,
+        [threadId, authenticatedClientId]
+      );
+      await pool?.query(
+        `DELETE FROM audit_telemetry
          WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2`,
         [threadId, authenticatedClientId]
       );
