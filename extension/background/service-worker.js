@@ -150,6 +150,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
+      if (message.type === 'UPDATE_CHAT_LABEL') {
+        const { chatLabels = {} } = await chrome.storage.local.get('chatLabels');
+        const key = String(message.threadId || '');
+        const title = String(message.title || '').trim();
+        if (key && title) {
+          chatLabels[key] = title;
+          await chrome.storage.local.set({ chatLabels });
+          sendResponse({ ok: true, label: title });
+        } else {
+          sendResponse({ ok: false, error: 'Missing threadId or title' });
+        }
+        return;
+      }
+
       if (message.type === 'SYNC_THREAD') {
         const headers = { 'Content-Type': 'application/json' };
         if (config.apiKey) headers['x-api-key'] = config.apiKey;

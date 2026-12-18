@@ -800,6 +800,63 @@
     return ids;
   }
 
+  function extractCleanTitleText(rootEl) {
+    if (!rootEl) return '';
+    try {
+      const clone = rootEl.cloneNode(true);
+      const noisy = clone.querySelectorAll('button, mat-icon, svg, [role="button"], .cdk-visually-hidden, [aria-hidden="true"]');
+      noisy.forEach((node) => node.remove());
+      return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    } catch {
+      return (rootEl.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  function getSidebarChatTitle(threadId) {
+    if (!threadId || !String(threadId).startsWith('gemini-')) return '';
+    const links = queryAllDeep(document, 'a[href*="/app/"]');
+    const genericTitles = new Set(['new chat', 'gemini', 'chats', 'recent', 'notebooks', 'gems']);
+
+    for (const a of links) {
+      const href = a.getAttribute?.('href') || '';
+      if (extractChatId(href) !== threadId) continue;
+
+      const titleEl = a.querySelector?.('.conversation-title, [class*="conversation-title"], [data-test-id*="title"]');
+      const candidates = [
+        extractCleanTitleText(titleEl),
+        extractCleanTitleText(a),
+        (a.getAttribute?.('title') || '').trim(),
+        (a.getAttribute?.('aria-label') || '').trim(),
+      ];
+
+      for (const raw of candidates) {
+        const cleaned = (raw || '').replace(/\s+/g, ' ').trim();
+        if (cleaned && !genericTitles.has(cleaned.toLowerCase())) {
+          return cleaned;
+        }
+      }
+    }
+    return '';
+  }
+
+  async function maybePromoteChatTitleFromSidebar(threadId, turns) {
+    const userTurnCount = Array.isArray(turns)
+      ? turns.filter((t) => t.role === 'user').length
+      : 0;
+    if (userTurnCount < 3) return false;
+
+    const sidebarTitle = getSidebarChatTitle(threadId);
+    if (!sidebarTitle || sidebarTitle === currentChatLabel) return false;
+
+    currentChatLabel = sidebarTitle;
+    await safeSendMessage({
+      type: 'UPDATE_CHAT_LABEL',
+      threadId,
+      title: sidebarTitle,
+    });
+    return true;
+  }
+
   function cancelPendingDeletion(keptByUser = true) {
     if (pendingDeleteTimer) {
       clearInterval(pendingDeleteTimer);
@@ -869,7 +926,8 @@
     if (res?.ok && Array.isArray(res.result?.turns) && res.result.turns.length > 0) {
       restoredTurnsCache = res.result.turns;
       hadTurnsInCurrentChat = true;
-      setSyncProgress(100, `${currentChatLabel} restored (${res.result.turns.length} turns)`, false);
+      await maybePromoteChatTitleFromSidebar(threadId, res.result.turns);
+      setSyncProgress(100, `${currentChatLabel} · Stored complete chat (${res.result.turns.length} turns)`, false);
       setStatus(`Restored ${currentChatLabel} memory (${res.result.turns.length} turns).`, 'ok');
       return res.result.turns;
     }
@@ -1364,8 +1422,16 @@
     }
     hadTurnsInCurrentChat = true;
 
-    const signature = `${getThreadId()}::${turns.length}::${turns[turns.length - 1].text.slice(0, 80)}`;
-    if (signature === lastSyncedSignature) return turns;
+    const threadId = getThreadId();
+    const renamed = await maybePromoteChatTitleFromSidebar(threadId, turns);
+
+    const signature = `${threadId}::${turns.length}::${turns[turns.length - 1].text.slice(0, 80)}`;
+    if (signature === lastSyncedSignature) {
+      if (renamed) {
+        setSyncProgress(100, `${currentChatLabel} · Stored complete chat (${turns.length} turns)`, false);
+      }
+      return turns;
+    }
 
     setSyncProgress(35, `${currentChatLabel} · Capturing ${turns.length} turn(s) (Input → Output)...`, true);
     await new Promise((r) => setTimeout(r, 140));
@@ -1373,11 +1439,12 @@
 
     const res = await safeSendMessage({
       type: 'SYNC_THREAD',
-      threadId: getThreadId(),
+      threadId,
       turns,
     });
 
     if (res?.ok) {
+      await maybePromoteChatTitleFromSidebar(threadId, turns);
       lastSyncedSignature = signature;
       restoredTurnsCache = turns;
       setSyncProgress(100, `${currentChatLabel} · Stored complete chat (${turns.length} turns)`, false);
