@@ -230,12 +230,12 @@ export function createApp() {
       const pool = getPool();
       await pool?.query(
         `DELETE FROM thread_registry
-         WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2`,
+         WHERE thread_id = $1 AND (client_id IS NOT DISTINCT FROM $2 OR client_id IS NULL)`,
         [threadId, authenticatedClientId]
       );
       await pool?.query(
         `DELETE FROM audit_telemetry
-         WHERE thread_id = $1 AND client_id IS NOT DISTINCT FROM $2`,
+         WHERE thread_id = $1 AND (client_id IS NOT DISTINCT FROM $2 OR client_id IS NULL)`,
         [threadId, authenticatedClientId]
       );
     }

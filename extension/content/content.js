@@ -1,13 +1,7 @@
 (() => {
   if (document.getElementById('projc-shield-host')) return;
 
-  const FONT_STACKS = {
-    modern: "'Google Sans', 'Segoe UI', system-ui, -apple-system, sans-serif",
-    editorial: "Georgia, Cambria, 'Times New Roman', serif",
-    mono: "'Cascadia Code', Consolas, 'Courier New', monospace",
-    geometric: "'Century Gothic', 'Trebuchet MS', 'Segoe UI', sans-serif",
-    humanist: "Calibri, Candara, Verdana, sans-serif",
-  };
+  const MODERN_FONT = "'Google Sans', 'Segoe UI', system-ui, -apple-system, sans-serif";
 
   const logoUrl = chrome.runtime.getURL('icons/icon-128.png');
   const host = document.createElement('div');
@@ -17,7 +11,7 @@
   const style = document.createElement('style');
   style.textContent = `
     :host {
-      --sh-font: ${FONT_STACKS.modern};
+      --sh-font: ${MODERN_FONT};
       --bg-glass: linear-gradient(160deg, rgba(24, 27, 36, 0.88) 0%, rgba(13, 15, 20, 0.94) 100%);
       --topbar-bg: rgba(20, 22, 28, 0.78);
       --surface-glass: linear-gradient(145deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.025));
@@ -555,7 +549,7 @@
         </div>
         <div class="sync-card">
           <div class="sync-top">
-            <span id="syncLabel">Chat 1 · Waiting for turns...</span>
+            <span id="syncLabel">Chat · Waiting for turns...</span>
             <span id="syncPct" class="sync-pct">0%</span>
           </div>
           <div class="progress-track">
@@ -565,19 +559,7 @@
         <button type="button" class="btn btn-primary" id="fixBtn">
           <span>Verify &amp; Fix Last Prompt</span>
         </button>
-        <div class="deck-row">
-          <div class="status-line" id="statusEl">All prompts &amp; replies sync silently in order.</div>
-          <label class="font-label">
-            <span>Font:</span>
-            <select id="fontSelect" class="font-select">
-              <option value="modern">Modern</option>
-              <option value="editorial">Serif</option>
-              <option value="mono">Mono</option>
-              <option value="geometric">Geometric</option>
-              <option value="humanist">Humanist</option>
-            </select>
-          </label>
-        </div>
+        <div class="status-line" id="statusEl">All prompts &amp; replies sync silently in order.</div>
       </div>
 
       <div class="scroll-area" id="scrollArea">
@@ -668,7 +650,6 @@
   const widthBtn = shadow.getElementById('widthBtn');
   const hideBtn = shadow.getElementById('hideBtn');
   const fixBtn = shadow.getElementById('fixBtn');
-  const fontSelect = shadow.getElementById('fontSelect');
   const deleteAlarm = shadow.getElementById('deleteAlarm');
   const alarmText = shadow.getElementById('alarmText');
   const syncLabel = shadow.getElementById('syncLabel');
@@ -700,7 +681,7 @@
   let fallbackThreadId = crypto.randomUUID();
   let lastPathname = location.pathname;
   let lastChatId = extractChatId(location.pathname);
-  let currentChatLabel = 'Chat 1';
+  let currentChatLabel = 'Chat';
   let hadTurnsInCurrentChat = false;
   let restoredTurnsCache = [];
   let knownSidebarIds = new Set();
@@ -732,12 +713,6 @@
       }
       return { ok: false, error: msg };
     }
-  }
-
-  function applyFontStyle(styleKey) {
-    const stack = FONT_STACKS[styleKey] || FONT_STACKS.modern;
-    host.style.setProperty('--sh-font', stack);
-    fontSelect.value = FONT_STACKS[styleKey] ? styleKey : 'modern';
   }
 
   function syncThemeWithChromeAndGemini() {
@@ -1757,12 +1732,6 @@
       : 'Hide Comparison';
   });
 
-  fontSelect.addEventListener('change', async () => {
-    applyFontStyle(fontSelect.value);
-    await safeSendMessage({ type: 'SET_FONT_STYLE', fontStyle: fontSelect.value });
-    setStatus(`Font switched to ${fontSelect.options[fontSelect.selectedIndex].text}.`, 'ok');
-  });
-
   copyBtn.addEventListener('click', async () => {
     const text = (fixedOut.innerText || fixedOut.textContent || '').trim();
     if (!text) return;
@@ -1777,17 +1746,6 @@
   async function initObserver() {
     syncThemeWithChromeAndGemini();
     window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change', syncThemeWithChromeAndGemini);
-
-    const cfgRes = await safeSendMessage({ type: 'GET_CONFIG' });
-    if (cfgRes?.ok) {
-      applyFontStyle(cfgRes.config.fontStyle || 'modern');
-    }
-
-    chrome.storage?.onChanged?.addListener((changes, area) => {
-      if (area === 'local' && changes.fontStyle) {
-        applyFontStyle(changes.fontStyle.newValue);
-      }
-    });
 
     await ensureChatLabel(getThreadId());
     const activeId = extractChatId(location.pathname);

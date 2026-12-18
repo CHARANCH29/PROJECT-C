@@ -58,7 +58,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           schemaId: (message.config?.schemaId || '').trim(),
           autoSanitize: Boolean(message.config?.autoSanitize),
           showComparison: Boolean(message.config?.showComparison),
-          fontStyle: message.config?.fontStyle || config.fontStyle || 'modern',
+          fontStyle: 'modern',
         };
         await chrome.storage.local.set(next);
         sendResponse({ ok: true, config: next });
@@ -132,21 +132,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       if (message.type === 'GET_OR_CREATE_CHAT_LABEL') {
-        const { chatLabels = {}, chatCounter = 0 } = await chrome.storage.local.get(['chatLabels', 'chatCounter']);
+        const { chatLabels = {}, chatCounter } = await chrome.storage.local.get(['chatLabels', 'chatCounter']);
+        if (chatCounter !== undefined) {
+          await chrome.storage.local.remove('chatCounter');
+        }
         const key = String(message.threadId || '');
-        if (!key) {
-          sendResponse({ ok: true, label: `Chat ${chatCounter + 1}` });
+        const existing = key ? String(chatLabels[key] || '') : '';
+        if (existing && !/^Chat \d+$/i.test(existing)) {
+          sendResponse({ ok: true, label: existing });
           return;
         }
-        if (chatLabels[key]) {
-          sendResponse({ ok: true, label: chatLabels[key] });
-          return;
+        if (existing && /^Chat \d+$/i.test(existing)) {
+          delete chatLabels[key];
+          await chrome.storage.local.set({ chatLabels });
         }
-        const nextCount = chatCounter + 1;
-        const label = `Chat ${nextCount}`;
-        chatLabels[key] = label;
-        await chrome.storage.local.set({ chatLabels, chatCounter: nextCount });
-        sendResponse({ ok: true, label });
+        sendResponse({ ok: true, label: 'Chat' });
         return;
       }
 
@@ -159,7 +159,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           delete chatLabels[oldKey];
           await chrome.storage.local.set({ chatLabels });
         }
-        sendResponse({ ok: true, label: chatLabels[newKey] || '' });
+        const current = chatLabels[newKey] || 'Chat';
+        sendResponse({ ok: true, label: /^Chat \d+$/i.test(current) ? 'Chat' : current });
         return;
       }
 
