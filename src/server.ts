@@ -20,9 +20,39 @@ export function createApp() {
       databaseConnected: isDatabaseConnected(),
       engines: {
         gemini: env.geminiApiKey ? 'live' : 'dry-run',
-        openai: env.openaiApiKey ? 'live' : 'dry-run',
       },
     });
+  });
+
+  app.get('/v1/telemetry', async (_req, res) => {
+    if (!isDatabaseConnected()) {
+      res.status(503).json({ error: 'Database not connected. Set DATABASE_URL first.' });
+      return;
+    }
+    const pool = getPool();
+    const result = await pool?.query(
+      `SELECT log_id, thread_id, selected_engine, tokens_used, drift_detected, recovery_success, retry_count, latency_ms, status, created_at
+       FROM audit_telemetry
+       ORDER BY created_at DESC
+       LIMIT 50`
+    );
+    res.json({ logs: result?.rows || [] });
+  });
+
+  app.get('/v1/schemas', async (_req, res) => {
+    if (!isDatabaseConnected()) {
+      res.status(503).json({ error: 'Database not connected. Set DATABASE_URL first.' });
+      return;
+    }
+    const pool = getPool();
+    const result = await pool?.query(
+      `SELECT schema_id, client_id, use_case_name, version, json_ruleset, supported_engines, is_active, created_at
+       FROM schema_registry
+       WHERE is_active = TRUE
+       ORDER BY created_at DESC
+       LIMIT 50`
+    );
+    res.json({ schemas: result?.rows || [] });
   });
 
   app.get('/', (_req, res) => {
@@ -44,12 +74,11 @@ export function createApp() {
 </head>
 <body>
   <h1>PROJECT-C Middleware</h1>
-  <p>Middleware API is running. End-user mode returns clean results invisibly; enable comparison below only when inspecting raw vs. fixed output.</p>
+  <p>Middleware API is running with Gemini. End-user mode returns clean results invisibly; enable comparison below only when inspecting raw vs. fixed output.</p>
   <div class="card">
     <label>Engine:
       <select id="engine">
-        <option value="gemini">Gemini</option>
-        <option value="openai">OpenAI</option>
+        <option value="gemini" selected>Gemini</option>
       </select>
     </label>
     <label style="margin-left:1rem;">
@@ -108,7 +137,7 @@ export function createApp() {
       return;
     }
 
-    const engine: EngineName = body.engine === 'openai' ? 'openai' : 'gemini';
+    const engine: EngineName = 'gemini';
     const threadId = body.threadId || crypto.randomUUID();
     const ruleset = await resolveRuleset(body.schemaId, body.jsonRuleset);
 

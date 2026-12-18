@@ -1,4 +1,4 @@
-export type EngineName = 'gemini' | 'openai';
+export type EngineName = 'gemini';
 
 export interface OrchestrateRequest {
   prompt: string;

@@ -25,36 +25,9 @@ async function callGemini(prompt: string): Promise<EngineExecutionResult> {
   return { rawText, tokensUsed, mode: 'live' };
 }
 
-async function callOpenAI(prompt: string): Promise<EngineExecutionResult> {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.openaiApiKey}`,
-    },
-    body: JSON.stringify({
-      model: env.openaiModel,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`OpenAI API error (${res.status}): ${await res.text()}`);
-  }
-
-  const data = await res.json() as {
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: { total_tokens?: number };
-  };
-
-  const rawText = data.choices?.[0]?.message?.content || '';
-  const tokensUsed = data.usage?.total_tokens || 0;
-  return { rawText, tokensUsed, mode: 'live' };
-}
-
 /**
  * Layer 3 & 4 (Target Foundation Engine):
- * Dispatches to Gemini or OpenAI when API keys are set, or returns a realistic
+ * Dispatches to Gemini when GEMINI_API_KEY is set, or returns a realistic
  * dry-run payload with deliberate conversational wrapper so Layer 5 sanitization can be verified.
  */
 export async function executeFoundationEngine(
@@ -62,11 +35,8 @@ export async function executeFoundationEngine(
   bundledPrompt: string,
   originalPrompt: string
 ): Promise<EngineExecutionResult> {
-  if (engine === 'gemini' && env.geminiApiKey) {
+  if (env.geminiApiKey) {
     return callGemini(bundledPrompt);
-  }
-  if (engine === 'openai' && env.openaiApiKey) {
-    return callOpenAI(bundledPrompt);
   }
 
   const simulatedJson = JSON.stringify({
