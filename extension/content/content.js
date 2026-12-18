@@ -169,6 +169,26 @@
     return null;
   }
 
+  function isValidMessageNode(el) {
+    if (!el) return false;
+    if (el.closest && el.closest('#projc-shield-host, nav, aside, header, footer, mat-sidenav, bard-sidenav, [role="navigation"], [role="banner"], rich-textarea, user-query')) {
+      return false;
+    }
+    if (el.querySelector && el.querySelector('nav, aside, header, mat-sidenav, bard-sidenav, [role="navigation"], rich-textarea, user-query')) {
+      return false;
+    }
+    return true;
+  }
+
+  function extractCleanNodeText(el) {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll?.('button, [role="button"], mat-icon, svg, message-actions, .response-footer, tts-control').forEach((n) => n.remove());
+    return (el.matches('message-content, .markdown, .model-response-text, .markdown-main-panel, [id^="model-response-message-content"]')
+      ? (el.innerText || el.textContent || '')
+      : (clone.textContent || '')
+    ).trim();
+  }
+
   function getLatestModelText(allowSelection = false) {
     if (allowSelection) {
       const selected = (window.getSelection()?.toString() || '').trim();
@@ -176,40 +196,30 @@
     }
 
     const selectorGroups = [
-      'model-response .model-response-text, model-response message-content .markdown, .markdown-main-panel, .response-container-content .markdown, structured-content-container .markdown',
-      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content, model-response, structured-content-container, response-container',
-      '[class*="model-response"], [class*="response-content"], .markdown, [class*="markdown"]',
+      'model-response message-content .markdown, model-response .model-response-text .markdown, message-content .markdown-main-panel, message-content .markdown, .model-response-text',
+      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content',
+      'model-response',
     ];
 
     for (const sel of selectorGroups) {
       const matches = queryAllDeep(document, sel).filter((el) => {
-        if (el.closest && (el.closest('#projc-shield-host') || el.closest('user-query') || el.closest('rich-textarea'))) {
-          return false;
-        }
-        return ((el.innerText || el.textContent || '').trim().length > 0);
+        if (!isValidMessageNode(el)) return false;
+        return extractCleanNodeText(el).length > 0;
       });
       if (matches.length) {
-        const last = matches[matches.length - 1];
-        return (last.innerText || last.textContent || '').trim();
-      }
-    }
-
-    // Fallback: inspect conversation turns or main chat area if Gemini changes class names.
-    const latestPrompt = getLatestUserPrompt();
-    const turns = queryAllDeep(document, '.conversation-container, main article, [role="main"] article');
-    for (let i = turns.length - 1; i >= 0; i--) {
-      const clone = turns[i].cloneNode(true);
-      clone.querySelectorAll?.('user-query, rich-textarea, button, nav').forEach((n) => n.remove());
-      const txt = (clone.innerText || clone.textContent || '').trim();
-      if (txt && txt !== latestPrompt) {
-        return txt;
+        return extractCleanNodeText(matches[matches.length - 1]);
       }
     }
     return '';
   }
 
   function getLatestUserPrompt() {
-    const queries = queryAllDeep(document, 'user-query .query-text, user-query, [data-message-author-role="user"]');
+    const queries = queryAllDeep(document, 'user-query .query-text, user-query, [data-message-author-role="user"]').filter((el) => {
+      if (!el) return false;
+      if (el.closest && el.closest('#projc-shield-host, nav, aside, header, bard-sidenav, rich-textarea')) return false;
+      if (el.querySelector && el.querySelector('nav, aside, bard-sidenav, rich-textarea, model-response')) return false;
+      return ((el.innerText || el.textContent || '').trim().length > 0);
+    });
     if (!queries.length) return '';
     const last = queries[queries.length - 1];
     return (last.innerText || last.textContent || '').trim();
