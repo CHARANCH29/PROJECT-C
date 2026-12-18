@@ -7,6 +7,6 @@ export const env = {
   databaseUrl: process.env.DATABASE_URL || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   openaiApiKey: process.env.OPENAI_API_KEY || '',
-  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
 };

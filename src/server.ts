@@ -79,8 +79,13 @@ export function createApp() {
       });
       const json = await res.json();
       document.getElementById('output').classList.remove('hidden');
-      document.getElementById('clean').textContent = JSON.stringify(json.data, null, 2);
       const box = document.getElementById('compareBox');
+      if (!res.ok) {
+        document.getElementById('clean').textContent = JSON.stringify(json, null, 2);
+        box.classList.add('hidden');
+        return;
+      }
+      document.getElementById('clean').textContent = JSON.stringify(json.data, null, 2);
       if (includeComparison && json.comparison) {
         box.classList.remove('hidden');
         document.getElementById('raw').textContent = json.comparison.rawModelOutput;
