@@ -176,14 +176,14 @@
     }
 
     const selectorGroups = [
-      'model-response .model-response-text, model-response message-content .markdown, .markdown-main-panel, .response-container-content .markdown',
-      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content, model-response',
-      '.markdown',
+      'model-response .model-response-text, model-response message-content .markdown, .markdown-main-panel, .response-container-content .markdown, structured-content-container .markdown',
+      '[id^="model-response-message-content"], [data-message-author-role="model"], message-content, model-response, structured-content-container, response-container',
+      '[class*="model-response"], [class*="response-content"], .markdown, [class*="markdown"]',
     ];
 
     for (const sel of selectorGroups) {
       const matches = queryAllDeep(document, sel).filter((el) => {
-        if (el.closest && (el.closest('#projc-shield-host') || el.closest('user-query'))) {
+        if (el.closest && (el.closest('#projc-shield-host') || el.closest('user-query') || el.closest('rich-textarea'))) {
           return false;
         }
         return ((el.innerText || el.textContent || '').trim().length > 0);
@@ -191,6 +191,18 @@
       if (matches.length) {
         const last = matches[matches.length - 1];
         return (last.innerText || last.textContent || '').trim();
+      }
+    }
+
+    // Fallback: inspect conversation turns or main chat area if Gemini changes class names.
+    const latestPrompt = getLatestUserPrompt();
+    const turns = queryAllDeep(document, '.conversation-container, main article, [role="main"] article');
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const clone = turns[i].cloneNode(true);
+      clone.querySelectorAll?.('user-query, rich-textarea, button, nav').forEach((n) => n.remove());
+      const txt = (clone.innerText || clone.textContent || '').trim();
+      if (txt && txt !== latestPrompt) {
+        return txt;
       }
     }
     return '';
