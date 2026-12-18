@@ -171,22 +171,33 @@
 
   function isValidMessageNode(el) {
     if (!el) return false;
-    if (el.closest && el.closest('#projc-shield-host, nav, aside, header, footer, mat-sidenav, bard-sidenav, [role="navigation"], [role="banner"], rich-textarea, user-query')) {
+    if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], [role="banner"], rich-textarea, user-query')) {
       return false;
     }
-    if (el.querySelector && el.querySelector('nav, aside, header, mat-sidenav, bard-sidenav, [role="navigation"], rich-textarea, user-query')) {
+    if (el.querySelector && el.querySelector('nav, aside, [role="navigation"], rich-textarea, user-query')) {
       return false;
     }
     return true;
   }
 
   function extractCleanNodeText(el) {
+    if (!el) return '';
     const clone = el.cloneNode(true);
-    clone.querySelectorAll?.('button, [role="button"], mat-icon, svg, message-actions, .response-footer, tts-control').forEach((n) => n.remove());
-    return (el.matches('message-content, .markdown, .model-response-text, .markdown-main-panel, [id^="model-response-message-content"]')
+    clone.querySelectorAll?.('button, [role="button"], mat-icon, svg, message-actions, .response-footer, tts-control, model-thoughts').forEach((n) => n.remove());
+    return (el.matches?.('message-content, .markdown, .model-response-text, .markdown-main-panel, [id^="model-response-message-content"]')
       ? (el.innerText || el.textContent || '')
       : (clone.textContent || '')
     ).trim();
+  }
+
+  function getLatestUserPromptEl() {
+    const queries = queryAllDeep(document, 'user-query, [data-message-author-role="user"]').filter((el) => {
+      if (!el) return false;
+      if (el.closest && el.closest('#projc-shield-host, nav, aside, [role="navigation"], rich-textarea')) return false;
+      if (el.querySelector && el.querySelector('nav, aside, rich-textarea, model-response')) return false;
+      return ((el.innerText || el.textContent || '').trim().length > 0);
+    });
+    return queries.length ? queries[queries.length - 1] : null;
   }
 
   function getLatestModelText(allowSelection = false) {
@@ -196,9 +207,9 @@
     }
 
     const selectorGroups = [
-      'model-response message-content .markdown, model-response .model-response-text .markdown, message-content .markdown-main-panel, message-content .markdown, .model-response-text',
+      'model-response message-content .markdown, model-response .model-response-text, message-content .markdown-main-panel, message-content .markdown, .model-response-text',
       '[id^="model-response-message-content"], [data-message-author-role="model"], message-content',
-      'model-response',
+      'model-response, structured-content-container, response-container',
     ];
 
     for (const sel of selectorGroups) {
@@ -210,18 +221,21 @@
         return extractCleanNodeText(matches[matches.length - 1]);
       }
     }
+
+    // Position-safe fallback: find non-empty reply blocks in main that follow the latest user prompt.
+    const lastPromptEl = getLatestUserPromptEl();
+    if (lastPromptEl) {
+      const candidates = queryAllDeep(document, 'main p, main li, main pre, [role="main"] p, [role="main"] pre')
+        .filter((el) => isValidMessageNode(el) && (lastPromptEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const text = candidates.map((el) => (el.innerText || el.textContent || '').trim()).filter(Boolean).join('\n\n').trim();
+      if (text) return text;
+    }
     return '';
   }
 
   function getLatestUserPrompt() {
-    const queries = queryAllDeep(document, 'user-query .query-text, user-query, [data-message-author-role="user"]').filter((el) => {
-      if (!el) return false;
-      if (el.closest && el.closest('#projc-shield-host, nav, aside, header, bard-sidenav, rich-textarea')) return false;
-      if (el.querySelector && el.querySelector('nav, aside, bard-sidenav, rich-textarea, model-response')) return false;
-      return ((el.innerText || el.textContent || '').trim().length > 0);
-    });
-    if (!queries.length) return '';
-    const last = queries[queries.length - 1];
+    const last = getLatestUserPromptEl();
+    if (!last) return '';
     return (last.innerText || last.textContent || '').trim();
   }
 
