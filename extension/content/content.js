@@ -12,38 +12,38 @@
   style.textContent = `
     :host {
       --sh-font: ${MODERN_FONT};
-      --bg-glass: linear-gradient(160deg, rgba(24, 27, 36, 0.88) 0%, rgba(13, 15, 20, 0.94) 100%);
-      --topbar-bg: rgba(20, 22, 28, 0.78);
-      --surface-glass: linear-gradient(145deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.025));
-      --surface-sub: rgba(0, 0, 0, 0.28);
-      --border-glass: rgba(255, 255, 255, 0.14);
+      --bg-glass: linear-gradient(155deg, rgba(28, 33, 48, 0.84) 0%, rgba(13, 16, 25, 0.93) 55%, rgba(18, 22, 34, 0.90) 100%);
+      --topbar-bg: rgba(22, 26, 38, 0.72);
+      --surface-glass: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
+      --surface-sub: rgba(255, 255, 255, 0.07);
+      --border-glass: rgba(255, 255, 255, 0.22);
       --text-primary: #ffffff;
-      --text-body: #e8eaed;
-      --text-muted: #9aa0a6;
-      --accent: #8ab4f8;
-      --ok: #81c995;
-      --warn: #fdd663;
-      --err: #f28b82;
-      --code-bg: rgba(10, 12, 16, 0.82);
-      --gloss-shine: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      --text-body: #ffffff;
+      --text-muted: #dbe2ef;
+      --accent: #9cc2ff;
+      --ok: #8ef0a7;
+      --warn: #ffe07d;
+      --err: #ff9a92;
+      --code-bg: rgba(8, 10, 16, 0.86);
+      --gloss-shine: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 0 18px rgba(255, 255, 255, 0.03);
       font-family: var(--sh-font);
       color: var(--text-body);
     }
     :host([data-theme="light"]) {
-      --bg-glass: linear-gradient(160deg, rgba(250, 252, 255, 0.88) 0%, rgba(235, 241, 251, 0.94) 100%);
-      --topbar-bg: rgba(255, 255, 255, 0.78);
-      --surface-glass: linear-gradient(145deg, rgba(255, 255, 255, 0.9), rgba(244, 247, 253, 0.65));
-      --surface-sub: rgba(255, 255, 255, 0.7);
-      --border-glass: rgba(15, 23, 42, 0.12);
-      --text-primary: #111318;
-      --text-body: #1f2937;
-      --text-muted: #4b5563;
+      --bg-glass: linear-gradient(155deg, rgba(252, 253, 255, 0.88) 0%, rgba(235, 242, 253, 0.94) 100%);
+      --topbar-bg: rgba(255, 255, 255, 0.82);
+      --surface-glass: linear-gradient(145deg, rgba(255, 255, 255, 0.95), rgba(242, 246, 255, 0.75));
+      --surface-sub: rgba(255, 255, 255, 0.82);
+      --border-glass: rgba(15, 23, 42, 0.13);
+      --text-primary: #0b0f19;
+      --text-body: #111827;
+      --text-muted: #374151;
       --accent: #1a73e8;
       --ok: #137333;
       --warn: #b06000;
       --err: #c5221f;
-      --code-bg: rgba(241, 245, 249, 0.95);
-      --gloss-shine: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      --code-bg: rgba(241, 245, 249, 0.96);
+      --gloss-shine: inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
     }
     * { box-sizing: border-box; }
     @keyframes shimmer {
@@ -60,12 +60,14 @@
     }
     .drawer {
       width: clamp(360px, 27vw, 540px);
-      height: 100dvh;
+      height: calc(100dvh - 24px);
       background: var(--bg-glass);
-      backdrop-filter: blur(22px) saturate(165%);
-      -webkit-backdrop-filter: blur(22px) saturate(165%);
-      border-left: 1px solid var(--border-glass);
-      box-shadow: -16px 0 48px rgba(0, 0, 0, 0.35), var(--gloss-shine);
+      backdrop-filter: blur(28px) saturate(195%);
+      -webkit-backdrop-filter: blur(28px) saturate(195%);
+      border: 1px solid var(--border-glass);
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1.5px 0 rgba(255, 255, 255, 0.34);
       display: flex;
       flex-direction: column;
       font-family: var(--sh-font);
@@ -116,11 +118,12 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 12px 14px;
+      padding: 10px 14px;
       background: var(--topbar-bg);
-      backdrop-filter: blur(16px);
+      backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border-glass);
       box-shadow: var(--gloss-shine);
+      flex-shrink: 0;
     }
     .brand {
       display: flex;
@@ -139,78 +142,148 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.22);
+    }
+    .header-controls {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--surface-glass);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--gloss-shine);
+      flex-shrink: 0;
+      transition: padding 220ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 180ms ease, background 180ms ease;
+    }
+    .header-controls:hover,
+    .header-controls:focus-within {
+      padding: 3px 4px;
+      border-color: var(--accent);
+      gap: 4px;
+    }
+    .controls-trigger {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1;
+      flex-shrink: 0;
+      transition: transform 200ms ease, opacity 160ms ease;
+    }
+    .header-controls:hover .controls-trigger,
+    .header-controls:focus-within .controls-trigger {
+      width: 0;
+      padding: 0;
+      opacity: 0;
+      overflow: hidden;
     }
     .header-btns {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
+      gap: 4px;
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transform: translateX(6px);
+      transition: max-width 240ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease, transform 200ms ease;
+    }
+    .header-controls:hover .header-btns,
+    .header-controls:focus-within .header-btns {
+      max-width: 170px;
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(0);
     }
     .btn {
       background: var(--surface-glass);
-      color: var(--text-body);
+      color: var(--text-primary);
       border: 1px solid var(--border-glass);
       border-radius: 999px;
       padding: 5px 11px;
       font: inherit;
-      font-size: 12px;
-      font-weight: 500;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
       cursor: pointer;
       box-shadow: var(--gloss-shine);
       transition: filter 150ms ease, border-color 150ms ease, transform 120ms ease;
     }
-    .btn:hover { filter: brightness(1.08); border-color: var(--accent); }
-    .btn:active { transform: scale(0.98); }
+    .btn:hover { filter: brightness(1.12); border-color: var(--accent); }
+    .btn:active { transform: scale(0.97); }
     .btn-primary {
+      position: relative;
+      overflow: hidden;
       width: 100%;
-      background: linear-gradient(135deg, #4285f4 0%, #8ab4f8 50%, #c58af9 100%);
+      border-radius: 16px;
+      background: linear-gradient(135deg, #3b82f6 0%, #6366f1 48%, #a855f7 100%);
       color: #ffffff;
-      border: 1px solid rgba(255, 255, 255, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.36);
       font-weight: 700;
-      padding: 10px 18px;
-      font-size: 13.5px;
+      padding: 12px 18px;
+      font-size: 14px;
+      letter-spacing: 0.01em;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      box-shadow: 0 6px 20px rgba(66, 133, 244, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+      transition: transform 160ms ease, filter 160ms ease, box-shadow 180ms ease;
     }
-    .btn-primary:hover { filter: brightness(1.07); }
-    .btn-primary:disabled { opacity: 0.65; cursor: wait; }
+    .btn-primary::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+      transform: translateX(-100%);
+      transition: transform 520ms ease;
+    }
+    .btn-primary:hover::after { transform: translateX(100%); }
+    .btn-primary:hover {
+      filter: brightness(1.09);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 28px rgba(79, 70, 229, 0.55), inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
+    }
+    .btn-primary:active { transform: translateY(0) scale(0.985); }
+    .btn-primary:disabled { opacity: 0.65; cursor: wait; transform: none; }
     .btn-compare {
       width: 100%;
       background: var(--surface-glass);
       color: var(--accent);
       border: 1px solid var(--accent);
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 9px 14px;
       font-weight: 600;
-      font-size: 13px;
-    }
-    .btn-keep {
-      background: #34a853;
-      color: #ffffff;
-      border: none;
-      font-weight: 700;
-      padding: 5px 12px;
+      font-size: 12.5px;
     }
     .control-deck {
-      padding: 12px 16px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--border-glass);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
+      flex-shrink: 0;
     }
     .alarm-banner {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 9px 12px;
-      border-radius: 12px;
-      background: rgba(242, 139, 130, 0.16);
-      border: 1px solid rgba(242, 139, 130, 0.55);
+      padding: 8px 12px;
+      border-radius: 14px;
+      background: rgba(242, 139, 130, 0.18);
+      border: 1px solid rgba(242, 139, 130, 0.6);
       font-size: 12.5px;
+      font-weight: 600;
       color: var(--err);
       animation: alarmPulse 1s infinite;
     }
@@ -218,78 +291,121 @@
     .sync-card {
       background: var(--surface-glass);
       border: 1px solid var(--border-glass);
-      border-radius: 12px;
-      padding: 9px 12px;
+      border-radius: 16px;
+      padding: 8px 12px;
       display: flex;
-      flex-direction: column;
-      gap: 6px;
+      align-items: center;
+      gap: 12px;
       box-shadow: var(--gloss-shine);
     }
-    .sync-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
-      color: var(--text-muted);
+    .sync-ring-wrap {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+    }
+    .sync-ring-svg {
+      width: 44px;
+      height: 44px;
+      transform: rotate(-90deg);
+    }
+    .sync-ring-bg {
+      fill: none;
+      stroke: var(--border-glass);
+      stroke-width: 4;
+    }
+    .sync-ring-fg {
+      fill: none;
+      stroke: url(#projcRingGrad);
+      stroke-width: 4;
+      stroke-linecap: round;
+      stroke-dasharray: 113.1;
+      stroke-dashoffset: 113.1;
+      transition: stroke-dashoffset 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .sync-ring-wrap.syncing .sync-ring-svg {
+      filter: drop-shadow(0 0 6px rgba(138, 180, 248, 0.6));
     }
     .sync-pct {
+      position: absolute;
+      font-size: 10.5px;
       font-weight: 700;
-      color: var(--ok);
+      color: var(--text-primary);
       font-variant-numeric: tabular-nums;
-      flex-shrink: 0;
     }
     .sync-pct.syncing { color: var(--accent); }
-    .progress-track {
-      height: 6px;
-      border-radius: 999px;
-      background: var(--border-glass);
-      overflow: hidden;
+    .sync-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
     }
-    .progress-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #4285f4, #34a853);
-      transition: width 240ms ease;
-    }
-    .deck-row {
+    .chat-badge-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 7px;
+      min-width: 0;
     }
-    .font-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--text-muted);
+    .chat-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      flex-shrink: 0;
     }
-    .font-select {
-      background: var(--surface-sub);
+    .sync-ring-wrap.syncing + .sync-meta .chat-dot {
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+    .chat-name-pill {
+      font-size: 13px;
+      font-weight: 700;
       color: var(--text-primary);
-      border: 1px solid var(--border-glass);
-      border-radius: 8px;
-      padding: 4px 8px;
-      font-family: inherit;
-      font-size: 12px;
-      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: -0.01em;
+    }
+    .sync-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .scroll-area {
       flex: 1;
       overflow-y: auto;
-      padding: 16px 16px 28px;
+      padding: 12px 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
     .scroll-area::-webkit-scrollbar { width: 6px; }
     .scroll-area::-webkit-scrollbar-thumb { background: var(--border-glass); border-radius: 999px; }
+    .action-dock {
+      padding: 10px 14px 12px;
+      background: var(--topbar-bg);
+      backdrop-filter: blur(18px);
+      border-top: 1px solid var(--border-glass);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+    }
     .status-line {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--text-muted);
-      min-height: 16px;
+      text-align: center;
+      min-height: 15px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .status-line.ok { color: var(--ok); }
     .status-line.err { color: var(--err); }
@@ -331,8 +447,8 @@
     .section-card {
       background: var(--surface-glass);
       border: 1px solid var(--border-glass);
-      border-radius: 14px;
-      padding: 13px 15px;
+      border-radius: 16px;
+      padding: 12px 14px;
       box-shadow: var(--gloss-shine);
       animation: fadeSlideUp 220ms ease;
     }
@@ -537,9 +653,12 @@
           <img src="${logoUrl}" alt="Self Healing AI Prompt" class="brand-logo" />
           <span class="brand-title">Self Healing AI Prompt</span>
         </div>
-        <div class="header-btns">
-          <button type="button" class="btn" id="widthBtn">1/2 Width</button>
-          <button type="button" class="btn" id="hideBtn">Hide</button>
+        <div class="header-controls" title="Window controls">
+          <button type="button" class="controls-trigger" aria-label="Show window controls">&#8943;</button>
+          <div class="header-btns">
+            <button type="button" class="btn" id="widthBtn">1/2 Width</button>
+            <button type="button" class="btn" id="hideBtn">Hide</button>
+          </div>
         </div>
       </div>
 
@@ -548,18 +667,28 @@
           <span id="alarmText">Deleted chat detected · Erasing background data in 3s...</span>
         </div>
         <div class="sync-card">
-          <div class="sync-top">
-            <span id="syncLabel">Chat · Waiting for turns...</span>
+          <div class="sync-ring-wrap" id="syncRingWrap">
+            <svg class="sync-ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+              <defs>
+                <linearGradient id="projcRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#4285f4" />
+                  <stop offset="55%" stop-color="#8ab4f8" />
+                  <stop offset="100%" stop-color="#34a853" />
+                </linearGradient>
+              </defs>
+              <circle class="sync-ring-bg" cx="22" cy="22" r="18"></circle>
+              <circle class="sync-ring-fg" id="progressRing" cx="22" cy="22" r="18"></circle>
+            </svg>
             <span id="syncPct" class="sync-pct">0%</span>
           </div>
-          <div class="progress-track">
-            <div class="progress-fill" id="progressFill"></div>
+          <div class="sync-meta">
+            <div class="chat-badge-row">
+              <span class="chat-dot"></span>
+              <span class="chat-name-pill" id="chatNameText">Chat</span>
+            </div>
+            <span class="sync-sub" id="syncLabel">Waiting for chat turns...</span>
           </div>
         </div>
-        <button type="button" class="btn btn-primary" id="fixBtn">
-          <span>Verify &amp; Fix Last Prompt</span>
-        </button>
-        <div class="status-line" id="statusEl">All prompts &amp; replies sync silently in order.</div>
       </div>
 
       <div class="scroll-area" id="scrollArea">
@@ -639,6 +768,14 @@
           </div>
         </div>
       </div>
+
+      <div class="action-dock">
+        <div class="status-line" id="statusEl">All prompts &amp; replies sync silently in order.</div>
+        <button type="button" class="btn btn-primary" id="fixBtn">
+          <span>&#10022;</span>
+          <span>Verify &amp; Fix Last Prompt</span>
+        </button>
+      </div>
     </aside>
   `;
 
@@ -652,9 +789,11 @@
   const fixBtn = shadow.getElementById('fixBtn');
   const deleteAlarm = shadow.getElementById('deleteAlarm');
   const alarmText = shadow.getElementById('alarmText');
+  const syncRingWrap = shadow.getElementById('syncRingWrap');
+  const progressRing = shadow.getElementById('progressRing');
+  const chatNameText = shadow.getElementById('chatNameText');
   const syncLabel = shadow.getElementById('syncLabel');
   const syncPct = shadow.getElementById('syncPct');
-  const progressFill = shadow.getElementById('progressFill');
   const statusEl = shadow.getElementById('statusEl');
   const emptyState = shadow.getElementById('emptyState');
   const loadingCard = shadow.getElementById('loadingCard');
@@ -1195,11 +1334,21 @@
   }
 
   function setSyncProgress(percent, label, syncing = false) {
+    const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    const circumference = 2 * Math.PI * 18;
+    const offset = circumference * (1 - pct / 100);
+    const raw = String(label || '');
+    const sepIdx = raw.indexOf('·');
+    const titlePart = sepIdx >= 0 ? raw.slice(0, sepIdx).trim() : (currentChatLabel || 'Chat');
+    const detailPart = sepIdx >= 0 ? raw.slice(sepIdx + 1).trim() : raw;
+
     requestAnimationFrame(() => {
-      progressFill.style.width = `${percent}%`;
-      syncPct.textContent = `${percent}%`;
+      progressRing.style.strokeDashoffset = String(offset);
+      syncPct.textContent = `${pct}%`;
       syncPct.className = `sync-pct${syncing ? ' syncing' : ''}`;
-      syncLabel.textContent = label;
+      syncRingWrap.className = `sync-ring-wrap${syncing ? ' syncing' : ''}`;
+      chatNameText.textContent = titlePart || currentChatLabel || 'Chat';
+      syncLabel.textContent = detailPart || 'Ready';
     });
   }
 
